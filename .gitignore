@@ -1,5 +1,6 @@
 ﻿# Local run output (never commit user research data)
-runs/
+runs/*
+!runs/.gitkeep
 config/local.json
 
 # Python bytecode / caches
@@ -27,3 +28,4 @@ hosts/claude-code/skills/
 hosts/claude-code/.claude-plugin/
 hosts/claude-code/commands/
 hosts/*/HOST-MANIFEST.json
+!runs/.gitkeep

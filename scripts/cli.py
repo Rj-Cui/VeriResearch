@@ -40,6 +40,7 @@ _MODULE_COMMANDS = {
     "llm-verify": ("llm_verify", "Independent LLM verifier."),
     "repair": ("repair", "Build a repair plan for failed claims."),
     "bench": ("bench", "Run the offline audit benchmark (recall / false-alarm)."),
+    "verify-host": ("llm_verify", "Host-agent V3: write a verification pack or merge verdicts."),
     "checks": ("checks", "Deterministic checks for a file."),
 }
 

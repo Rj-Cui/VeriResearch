@@ -332,6 +332,8 @@ def cmd_audit(args) -> int:
         llm_provider=args.llm_provider,
         llm_command=args.llm_command,
         llm_model=args.llm_model,
+        verdicts=args.verdicts,
+        only_unsafe=args.only_unsafe,
     )
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
@@ -502,8 +504,12 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--ledger", default=None,
                        help="Existing claim ledger; resolves [cN] markers to its source ids.")
     audit.add_argument("--llm", dest="llm_mode", default="auto",
-                       choices=["auto", "none", "command", "openai"],
-                       help="Independent LLM pass (V3): auto/none/command/openai.")
+                       choices=["auto", "none", "command", "openai", "host"],
+                       help="Independent LLM pass (V3): auto/none/command/openai/host.")
+    audit.add_argument("--verdicts", default=None,
+                       help="Host-agent verdicts JSONL to merge as the V3 pass.")
+    audit.add_argument("--only-unsafe", action="store_true",
+                       help="Host pack: only the uncertain claims (cheaper).")
     audit.add_argument("--llm-provider", default=None, choices=["command", "openai"])
     audit.add_argument("--llm-command", default=None,
                        help="Verifier CLI; the prompt is sent on stdin.")

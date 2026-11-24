@@ -91,17 +91,44 @@ vr audit --report report.md --urls urls.txt
 
 `urls.txt` 每行 `标题<TAB>URL` 或只有 URL。
 
-### 语义复核（V3）：什么时候需要
+### 语义复核（V3）：用「你正在用的模型」，不需要 API key
 
-确定性核查只判「字面、数值、方向、口径词、出处」。**四舍五入的引用、口径措辞是否成立、
-夸大表述**这类问题只有模型能判。默认 `--llm auto`：配置了复核模型就跑，没配置就明确报
-「V3 未运行 + 原因」，不假装跑过。
+确定性核查只判「字面、数值、方向、口径词、出处」。**四舍五入、口径措辞、夸大表述、比较级方向写反**
+这类问题只有模型能判。默认 `--llm auto`：配置了外部复核模型就用它，没配置就**自动生成一份宿主复核包**
+（不假装跑过，也不静默跳过）。
+
+**宿主模式（推荐，零 key）**：让宿主 agent / 子代理当复核者，它用的就是你当前会话的模型。
+
+```bash
+# 1) 生成确定性结论 + 复核包
+vr audit --report report.md --llm host
+#    -> runs/<id>/llm-verification/host/pack.md
+#       runs/<id>/llm-verification/host/verdicts.jsonl   （空模板，逐行写 JSON）
+
+# 2) 宿主 agent（或它开的子代理）读 pack.md，按契约写 verdicts.jsonl
+#    长报告可以拆给多个子代理（例如每个 10 条），各自产出一个 verdicts 文件
+
+# 3) 回填并重渲染
+vr verify-host --run <id> --verdicts runs/<id>/llm-verification/host/verdicts.jsonl
+# 或：vr audit --report report.md --run <id> --no-fetch --llm host --verdicts <file>
+```
+
+- 复核包默认列出**全部事实 claim**（确定性层无法知道哪条 supported 其实是错的，
+  例如把「A 高于 B」写反）；`--only-unsafe` 只收不确定项，省 token 但会漏。
+- `claim_id` 必须对得上；判定比确定性更**严格**才生效，更宽松的会被忽略并记录原因。
+- 缺失的 claim 保留确定性结论并标 `llm_verdict=skipped`。
+- 子代理与写作者上下文隔离，满足 writer ≠ judge。
+
+**外部模式（有 key/CLI 时）**：
 
 ```bash
 vr audit --report report.md --llm command --llm-command 'your-cli'   # prompt 走 stdin
 vr audit --report report.md --llm openai                             # 需 OPENAI_API_KEY
-vr audit --report report.md --llm none                               # 只要确定性核查
 ```
+
+实测：比较级方向写反（「B 高于 A」vs 来源「A 高于 B」）确定性判 supported，
+**宿主 V3 复核判 contradicted**，证据在 `runs/20261124-224318-host-v3-demo/` 与
+[`bench/RESULTS-semantic.md`](bench/RESULTS-semantic.md)。
 
 ### 修复闭环
 
@@ -176,7 +203,7 @@ python scripts/bench.py          # 或：vr bench
 |---|---|---|
 | 注入错误检出率 | **11/11（100%）** | 编造数字 / 张冠李戴 / 方向反转 / 单位期间错配 / 无引用 / 口径冲突 |
 | 误报率 | **0/16（0%）** | 16 个正确引用对照 |
-| 已知能力边界 | 4/6 达到期望 | 剩下 2 个：四舍五入只给「近似降级」，比较级方向写反查不出 |
+| 已知能力边界 | 4/6 达到期望 | 剩下 2 个（四舍五入、比较级方向）由 V3 语义复核兜底，见 [`bench/RESULTS-semantic.md`](bench/RESULTS-semantic.md) |
 
 **必须说清楚**：核心用例由项目作者编写、只有 9 个，只能证明「实现没有明显退化」，
 **不代表外部真实报告的检出率**；已知边界用例（`informational`）故意保留在基准里计量，
@@ -273,7 +300,7 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch 
 ## 工程与 CI
 
 - 核心零第三方依赖（只用标准库）；`scrapling`（抓取后端）与 `pypdf`（PDF）都是可选。
-- 单元测试：`python -m unittest discover -s tests`（162 条，不联网）。
+- 单元测试：`python -m unittest discover -s tests`（200 条，不联网）。
 - 基准门禁：`python scripts/bench.py`（recall / false alarm 低于阈值即非零退出）。
 - CI：`.github/workflows/ci.yml` 在 Ubuntu + Windows × Python 3.10–3.13 上跑测试与基准，
   并验证基准可复现（跑两次结果必须一致）。

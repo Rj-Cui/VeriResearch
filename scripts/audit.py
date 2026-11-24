@@ -1061,15 +1061,25 @@ def render_markdown(summary: dict[str, Any], claims: list[dict[str, Any]],
             f"- 独立 LLM 复核（V3）：已运行（{llm.get('provider')}，"
             f"{llm.get('counts') or {}}，错误 {llm.get('errors', 0)}）"
         )
+    elif llm.get("waiting_for_verdicts"):
+        lines.append(
+            f"- 独立 LLM 复核（V3）：**待宿主回填** —— {llm.get('claims')} 条语义任务在"
+            f" `{llm.get('pack')}`，verdicts 写到 `{llm.get('verdicts_path')}`"
+        )
+        lines.append(
+            "  - 宿主 agent（或子代理）按契约填好后："
+            "`vr verify-host --run <run> --verdicts <file>`，"
+            "或 `vr audit --report <文件> --run <run> --no-fetch --llm host --verdicts <file>`"
+        )
     else:
         reason = llm.get("reason") or "未配置"
         lines.append(
             f"- 独立 LLM 复核（V3）：**未运行** —— {reason}；"
-            "确定性结论仍是有效的，但语义层（四舍五入、口径措辞、夸大表述）未复核"
+            "确定性结论仍是有效的，但语义层（四舍五入、口径措辞、夸大表述、比较级方向）未复核"
         )
         lines.append(
-            "  - 启用：`vr audit --report <文件> --llm command --llm-command '<your-cli>'`"
-            " 或 `--llm openai`（需 OPENAI_API_KEY）"
+            "  - 启用：`vr audit --report <文件> --llm host`（宿主 agent 复核，无需 API key）"
+            "，或 `--llm command --llm-command '<your-cli>'`，或 `--llm openai`（需 OPENAI_API_KEY）"
         )
     lines.append("")
 
@@ -1277,7 +1287,7 @@ def read_report_text(report_path: Path) -> str:
     return raw.replace("\r\n", "\n").replace("\r", "\n")
 
 
-LLM_MODES = ("auto", "none", "command", "openai")
+LLM_MODES = ("auto", "none", "command", "openai", "host")
 
 
 def resolve_llm(config: dict[str, Any], mode: str = "auto",
@@ -1290,12 +1300,18 @@ def resolve_llm(config: dict[str, Any], mode: str = "auto",
     skipped, with ``reason`` explaining why (so the audit report can say
     "V3 not enabled because ..." instead of silently pretending everything is
     deterministic).
+
+    ``host`` means "the host agent is the verifier": VeriResearch writes a
+    verification pack and waits for verdicts.  That path needs no API key, no
+    CLI, and no network — it is the default way a skill-first host does V3.
     """
     llm_cfg = ((config or {}).get("verification", {}) or {}).get("llm", {}) or {}
     if mode == "none":
         return None, "disabled by --llm none"
     if mode not in LLM_MODES:
         return None, f"unknown --llm mode: {mode}"
+    if mode == "host":
+        return {"provider": "host", "model": model}, ""
     chosen = mode if mode in ("command", "openai") else (
         provider or llm_cfg.get("provider") or "command"
     )
@@ -1327,14 +1343,17 @@ def audit_report(report_path: str | Path, run_dir: str | Path,
                  llm_mode: str = "auto",
                  llm_provider: str | None = None,
                  llm_command: str | None = None,
-                 llm_model: str | None = None) -> dict[str, Any]:
+                 llm_model: str | None = None,
+                 verdicts: str | Path | None = None,
+                 only_unsafe: bool = False) -> dict[str, Any]:
     """Audit a report inside an existing run directory.
 
     ``ledger_path`` optionally points at an existing claim ledger; then
     ``[cN]`` markers in the report are resolved to that ledger's source ids.
     ``llm_mode`` controls the independent LLM pass: ``auto`` runs it only when
     configured and available, ``none`` skips it, ``command`` / ``openai`` force
-    that provider (it also forces it when ``verification.llm.enabled`` is false).
+    that provider, and ``host`` writes a verification pack for the host agent to
+    answer (``verdicts`` merges those answers back).
     """
     report_path = Path(report_path)
     run_dir = Path(run_dir)
@@ -1405,41 +1424,100 @@ def audit_report(report_path: str | Path, run_dir: str | Path,
     # deterministic layer cannot (rounded values, scope wording, whether the
     # quote really supports the sentence).  Never the writer's model context.
     llm_info: dict[str, Any] = {"requested": llm_mode, "ran": False, "reason": ""}
-    settings, reason = resolve_llm(config, llm_mode, llm_provider, llm_command, llm_model)
-    if settings:
+    if verdicts:
         try:
-            import llm_verify  # noqa: E402 - optional dependency-free module
-            llm_result = llm_verify.verify_run(
-                run_dir, config,
-                provider=settings["provider"],
-                command=settings.get("command"),
-                model=settings.get("model"),
-            )
+            import llm_verify  # noqa: E402
+            llm_result = llm_verify.merge_host_verdicts(run_dir, verdicts, config)
             merged = util.read_jsonl(run_dir / "claims" / "claims.llm-verified.jsonl")
             usable = [
                 claim for claim in merged
                 if str(claim.get("llm_verdict") or "") not in ("error", "skipped")
             ]
-            errors = llm_result.get("errors") or []
             if usable:
                 verified = merged
-                llm_info.update(
-                    ran=True,
-                    provider=settings["provider"],
-                    counts=llm_result.get("counts"),
-                    llm_counts=llm_result.get("llm_counts"),
-                    errors=len(errors),
-                )
-            else:
-                reason = (
-                    str(errors[0].get("error")) if errors
-                    else "verifier returned no usable verdict"
-                )
-                llm_info.update(ran=False, reason=reason, errors=len(errors))
-        except (Exception, SystemExit) as exc:  # noqa: BLE001 - LLM is optional
+            llm_info.update(
+                ran=bool(usable),
+                provider="host",
+                verdicts_path=str(verdicts),
+                counts=llm_result.get("counts"),
+                llm_counts=llm_result.get("llm_counts"),
+                provided=llm_result.get("provided"),
+                errors=len(llm_result.get("errors") or []),
+                reason="" if usable else "no usable host verdict",
+            )
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 - V3 is optional
             llm_info.update(ran=False, reason=f"{type(exc).__name__}: {exc}")
     else:
-        llm_info["reason"] = reason
+        settings, reason = resolve_llm(config, llm_mode, llm_provider, llm_command, llm_model)
+        if settings and settings["provider"] == "host":
+            try:
+                import llm_verify  # noqa: E402
+                pack = llm_verify.build_host_pack(run_dir, config, only_unsafe=only_unsafe)
+                llm_info.update(
+                    ran=False,
+                    provider="host",
+                    waiting_for_verdicts=True,
+                    pack=pack.get("pack"),
+                    verdicts_path=pack.get("verdicts_path"),
+                    claims=int(pack.get("claims") or 0),
+                    reason="等待宿主 agent 回填语义判定（V3 尚未完成）",
+                )
+            except (Exception, SystemExit) as exc:  # noqa: BLE001
+                llm_info.update(ran=False, reason=f"{type(exc).__name__}: {exc}")
+        elif settings:
+            try:
+                import llm_verify  # noqa: E402 - optional dependency-free module
+                llm_result = llm_verify.verify_run(
+                    run_dir, config,
+                    provider=settings["provider"],
+                    command=settings.get("command"),
+                    model=settings.get("model"),
+                )
+                merged = util.read_jsonl(run_dir / "claims" / "claims.llm-verified.jsonl")
+                usable = [
+                    claim for claim in merged
+                    if str(claim.get("llm_verdict") or "") not in ("error", "skipped")
+                ]
+                errors = llm_result.get("errors") or []
+                if usable:
+                    verified = merged
+                    llm_info.update(
+                        ran=True,
+                        provider=settings["provider"],
+                        counts=llm_result.get("counts"),
+                        llm_counts=llm_result.get("llm_counts"),
+                        errors=len(errors),
+                    )
+                else:
+                    reason = (
+                        str(errors[0].get("error")) if errors
+                        else "verifier returned no usable verdict"
+                    )
+                    llm_info.update(ran=False, reason=reason, errors=len(errors))
+            except (Exception, SystemExit) as exc:  # noqa: BLE001 - LLM is optional
+                llm_info.update(ran=False, reason=f"{type(exc).__name__}: {exc}")
+        else:
+            llm_info["reason"] = reason
+            if llm_mode == "auto":
+                # Agent-first default: when no external verifier is configured,
+                # still prepare the host pass instead of silently skipping V3.
+                try:
+                    import llm_verify  # noqa: E402
+                    pack = llm_verify.build_host_pack(run_dir, config, only_unsafe=only_unsafe)
+                    llm_info.update(
+                        ran=False,
+                        provider="host",
+                        waiting_for_verdicts=True,
+                        pack=pack.get("pack"),
+                        verdicts_path=pack.get("verdicts_path"),
+                        claims=int(pack.get("claims") or 0),
+                        reason=(
+                            "未配置外部复核模型，已生成宿主复核包（V3 待回填）"
+                            + (f"：{reason}" if reason else "")
+                        ),
+                    )
+                except (Exception, SystemExit) as exc:  # noqa: BLE001
+                    llm_info["reason"] = f"{reason}；host pack failed: {exc}"
 
     conflict_result = conflicts_mod.detect_conflicts(verified)
     util.write_json(run_dir / "outputs" / "conflicts.json", conflict_result)
@@ -1506,10 +1584,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ledger", default=None,
                         help="Existing claim ledger; resolves [cN] markers to its source ids.")
     parser.add_argument("--llm", dest="llm_mode", default="auto", choices=list(LLM_MODES),
-                        help="Independent LLM pass: auto (when configured) / none / command / openai.")
+                        help="Independent LLM pass: auto / none / command / openai / host.")
     parser.add_argument("--llm-provider", default=None, choices=["command", "openai"])
     parser.add_argument("--llm-command", default=None, help="Verifier CLI; the prompt is sent on stdin.")
     parser.add_argument("--llm-model", default=None)
+    parser.add_argument("--verdicts", default=None,
+                        help="Host-agent verdicts JSONL to merge as the V3 pass.")
+    parser.add_argument("--only-unsafe", action="store_true",
+                        help="Host pack: only the uncertain claims (cheaper, lower recall).")
     parser.add_argument("--no-ask", action="store_true")
     parser.add_argument("--json", action="store_true", help="Print the summary JSON.")
     args = parser.parse_args(argv)
@@ -1539,6 +1621,8 @@ def main(argv: list[str] | None = None) -> int:
         llm_provider=args.llm_provider,
         llm_command=args.llm_command,
         llm_model=args.llm_model,
+        verdicts=args.verdicts,
+        only_unsafe=args.only_unsafe,
     )
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))

@@ -1,7 +1,7 @@
 ---
 name: veriresearch
 description: Audit an existing report or article for citation problems and produce a per-claim evidence pack (source snapshots, verdicts, cross-source conflict list). 中文：核查报告事实、逐条引用核查、找编造数字/错误引用/口径冲突、生成可复验证据包。也可用于从零做一份带证据的调研。
-version: 0.2.2
+version: 0.2.3
 license: MIT
 ---
 
@@ -60,17 +60,31 @@ This is the main product. Run it before reaching for anything else.
    - **the risk list**: uncited numbers / citations pointing at the wrong
      source / numbers absent from the cited snapshot / cross-source conflicts;
    - the concrete fix actions it lists.
-4. **Independent LLM pass (V3), default `auto`.** Deterministic checks decide
-   "is the number literally in the snapshot"; only a model can decide rounded
-   values, scope wording, or whether the quote really supports the sentence.
-   `auto` runs the pass when a verifier is configured (`verification.llm.enabled`
-   + a command or API key) and reports "V3 未运行 + 原因" when it is not. Never
-   the writer's model context:
+4. **Independent semantic pass (V3).** Deterministic checks decide "is the number
+   literally in the snapshot"; only a model can decide rounded values, scope
+   wording, exaggeration, or reversed comparisons. There are two ways, and the
+   default for an agent host is **host mode — you are the verifier**:
 
    ```bash
+   # (a) host mode: no API key, no network, uses the model you are already running
+   vr audit --report <file> --llm host
+   #  -> writes llm-verification/host/pack.md + verdicts.jsonl (empty template)
+   #  you (or a subagent you spawn) read the pack and write verdicts, then:
+   vr verify-host --run <run> --verdicts <verdicts.jsonl>
+   #  or: vr audit --report <file> --run <run> --no-fetch --llm host --verdicts <file>
+
+   # (b) external verifier, when one is configured
    vr audit --report <file> --llm command --llm-command '<cli>'   # or --llm openai
-   python scripts/llm_verify.py --run <run> --provider command --command '<cli>'
    ```
+
+   Host-mode rules: the pack lists **every fact claim** by default (a
+   deterministic pass cannot know which *supported* claim is actually wrong, e.g.
+   a reversed "A > B"); `--only-unsafe` narrows it to save tokens at the cost of
+   recall. Verdicts are JSONL, one object per line, `claim_id` must match, and
+   only a **stricter** verdict replaces the deterministic one. For long reports,
+   split the pack across subagents (e.g. 10 claims each) and merge the verdict
+   files — subagents inherit your model and are isolated from the writer's
+   reasoning, which keeps writer ≠ judge.
 
 5. **Repair loop (optional).** Turn failed claims into actions *and* rewrite
    candidates, then re-verify without touching the original ledger:
@@ -140,7 +154,7 @@ Only when the user has no report yet.
 |---|---|---|
 | V1 | Runtime snapshot (path contained + sha256 re-checked against the manifest anchor) and quote matches the snapshot | implemented |
 | V2 | V1 + value/period/unit, claim numbers in quote, direction/negation consistency, scope wording, text overlap | implemented |
-| V3 | V2 + independent LLM says supported + snapshot hash verified | implemented (`--llm auto`) |
+| V3 | V2 + independent verifier says supported + snapshot hash verified. Verifier can be the **host agent itself** (`--llm host`, no API key), a CLI (`--llm command`), or an OpenAI-compatible API (`--llm openai`) | implemented |
 | V4 | High-stakes claim has a second independent source or an explicit conflict | planned |
 
 ## Output contract

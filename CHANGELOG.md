@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.2.3 (2026-11-24) — V3 用「宿主 agent / 子代理」当复核者
+
+### Added
+- **宿主复核模式（host mode，零 API key）**：`vr audit --llm host` 生成
+  `llm-verification/host/pack.md`（含逐条 prompt 与严格输出契约）与空的
+  `verdicts.jsonl`；宿主 agent 或其开的子代理读包后写 JSONL 判定，
+  再用 `vr verify-host --run <id> --verdicts <file>`（或 `audit ... --verdicts`）回填。
+  - 复核包默认列出**全部事实 claim**：确定性层无法知道哪条 `supported` 其实是错的
+    （例如把「A 高于 B」写反）。`--only-unsafe` 可只收不确定项。
+  - 校验严格：未知 `claim_id` / 非法 verdict / 坏 JSON 会被拒绝并计数；
+    缺失的 claim 保留确定性结论并标 `llm_verdict=skipped`；只有**更严格**的判定才覆盖确定性结论。
+- `--llm auto` 在未配置外部复核模型时**自动生成宿主复核包**并在 audit.md 标「待回填」，
+  不再静默跳过 V3。
+- 实测：比较级方向写反（来源「A 120 高于 B 100」，报告写「B 100 高于 A 120」）
+  确定性判 `supported`，宿主 V3 复核判 `contradicted`；证据包
+  `runs/20261124-224318-host-v3-demo/`，记录见 `bench/RESULTS-semantic.md`。
+- `vr verify-host` 命令（`cli.py` 新增映射）。
+
+### Changed
+- V3 的定位明确为「宿主 agent 就是复核者」：本机模型走 DeepSeek Harness 账号态 provider，
+  没有可直接调用的明文 API key；子代理继承当前会话模型且与写作者上下文隔离，满足 writer ≠ judge。
+- 文档：SKILL.md / README / docs/AUDIT-2026-11.md §11 增加宿主复核协议与边界说明。
+
+### Tests
+- 194 → **200** 条（新增 `tests/test_host_verify.py`：pack 生成、verdict 回填翻转、
+  坏行拒绝、缺失保留、`--only-unsafe` 收窄）。
+
 ## v0.2.2 (2026-11-24) — 把最后一圈闭环接上
 
 ### Added

@@ -17,6 +17,16 @@ vr bench                                # 安装后用统一入口
 
 退出码：`0` 达到阈值；`1` 低于阈值（默认 recall ≥ 0.9、false alarm ≤ 0.1），可用于 CI。
 
+## 已知边界与 V3
+
+确定性基准跑不了模型，所以「四舍五入」「比较级方向写反」这类用例放在
+`informational` 段并如实标为未达到期望。它们的兜底是 **V3 语义复核**：
+
+- 宿主模式（零 API key）：`vr audit --report <文件> --llm host` 生成复核包，
+  宿主 agent / 子代理判定后 `--verdicts` 回填；
+- 实测记录见 [`RESULTS-semantic.md`](RESULTS-semantic.md)：比较级写反用例
+  确定性判 `supported`，宿主 V3 判 `contradicted`。
+
 ## 当前结果
 
 见 [`RESULTS.md`](RESULTS.md)（由 `--write` 生成）。摘要：

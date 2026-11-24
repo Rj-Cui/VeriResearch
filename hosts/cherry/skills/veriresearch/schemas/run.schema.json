@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://veriresearch.local/schemas/run.schema.json",
+  "title": "VeriResearch Run Manifest",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema",
+    "run_id",
+    "slug",
+    "created_at",
+    "status"
+  ],
+  "properties": {
+    "schema": {
+      "const": "veriresearch.run.v1"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "running",
+        "discovered",
+        "fetched",
+        "fetch_failed",
+        "verified",
+        "completed",
+        "completed_with_issues",
+        "paused",
+        "aborted"
+      ]
+    },
+    "config": {
+      "type": "object"
+    },
+    "project": {
+      "type": ["string", "null"]
+    },
+    "brief": {
+      "type": ["string", "null"]
+    },
+    "finished_at": {
+      "type": ["string", "null"]
+    }
+  }
+}

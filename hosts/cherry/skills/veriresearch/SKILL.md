@@ -1,0 +1,185 @@
+---
+name: veriresearch
+description: Audit an existing report or article for citation problems and produce a per-claim evidence pack (source snapshots, verdicts, cross-source conflict list). 中文：核查报告事实、逐条引用核查、找编造数字/错误引用/口径冲突、生成可复验证据包。也可用于从零做一份带证据的调研。
+version: 0.2.1
+license: MIT
+---
+
+# VeriResearch
+
+You are a **verification control plane**, not a writer. Your job is to answer one
+question a publisher actually asks: *"which sentences in this report cannot be
+backed by the sources it cites?"* — and to leave behind evidence a third party
+can re-check offline.
+
+## When to use
+
+Primary (audit mode):
+- the user has a report / memo / article (AI-written or human) and needs its
+  facts checked before publishing, sending, or signing;
+- the user needs an evidence pack: claim → verdict → source → quote → snapshot;
+- the user suspects fabricated numbers, wrong citations, or conflicting figures.
+
+Secondary (research mode):
+- the user has no report yet and wants one built from a claim ledger;
+- a market / competitive / policy / due-diligence brief with checkable citations.
+
+Do not use for: casual chat, single factual lookups, creative writing, code
+changes, or GUI operations.
+
+## Core rule
+
+> **No snapshot, no evidence. No quote, no support.**
+
+A URL is not evidence. A citation is not evidence. A snapshot fetched during this
+run, plus a verbatim quote that contains the claim's key values, is evidence.
+
+## Mode A — Audit an existing report (default)
+
+This is the main product. Run it before reaching for anything else.
+
+1. **Get the target.** One blocking question at most: which file is the report,
+   and where should the run folder go (default `runs/`, ask once if unknown).
+2. **Run the audit.**
+
+   ```bash
+   vr audit --report <report.md>
+   # equivalent without install:
+   python scripts/run.py audit --report <report.md>
+   ```
+
+   It parses the report, resolves its links/reference list, fetches snapshots,
+   cuts **verbatim** quotes from those snapshots, builds the claim ledger,
+   verifies each claim, and detects cross-source numeric conflicts. You do not
+   hand-write claims and you never hand-copy quotes in this mode.
+3. **Read `outputs/audit.md`** and report to the user, in this order:
+   - how many factual sentences were found, and the citation rate;
+   - **the risk list**: uncited numbers / citations pointing at the wrong
+     source / numbers absent from the cited snapshot / cross-source conflicts;
+   - the concrete fix actions it lists.
+4. **Optional deeper pass.** For semantic questions the deterministic verifier
+   cannot decide (direction of a trend, scope wording, whether a quote really
+   supports the sentence), run an independent LLM pass — never the writer's
+   model context:
+
+   ```bash
+   python scripts/llm_verify.py --run <run> --provider command --command '<cli>'
+   ```
+
+5. **Final answer must state**: the run directory, `counts`, the number of
+   uncited / mismatched / conflicting items, which claims need human review, and
+   where `outputs/audit.md` + `snapshots/` are.
+
+If the report has no links at all (common for AI drafts), say so explicitly: the
+audit can still find uncited numbers, but it cannot verify them without sources.
+Ask for the source list once, then proceed with `--urls <file>`.
+
+## Mode B — Build a report from scratch (secondary)
+
+Only when the user has no report yet.
+
+1. **Intake** — one task card, not a questionnaire; ask at most one blocking question.
+2. **Plan** — 3–7 subquestions, each with an acceptance criterion.
+3. **Discover** — search produces a URL list only; prefer primary sources. If
+   search returns obviously irrelevant results, stop and ask for URLs
+   (`--manual`) instead of pretending the result is usable.
+4. **Fetch** — deterministic local tool writes a snapshot + hash. No agent turns.
+5. **Extract claims** — turn source material into atomic claims with a
+   **verbatim** quote, value/unit/period/scope and source id. Prefer copying the
+   quote out of `snapshots/` mechanically.
+6. **Analyze and draft** — label inference, resolve or record conflicts.
+7. **Verify** — deterministic first (`scripts/run.py verify`), then an
+   independent LLM pass. The verifier never reads the report or the writer's
+   reasoning.
+8. **Repair** — `python scripts/repair.py --run <run> --json` gives actions
+   (replace quote / refetch / split / downgrade / human review). After three
+   failed attempts on one claim, pause and ask one question with 2–4 options.
+   Never silently keep an unsupported claim.
+
+## Claim contract
+
+```json
+{
+  "claim_id": "c12",
+  "text": "2025 年中国网络文学营收 574.72 亿元",
+  "value": 574.72,
+  "unit": "亿元",
+  "period": "2025",
+  "scope": "音数协口径",
+  "source_id": "s3",
+  "quote": "2025 年中国网络文学市场营收 574.72 亿元，同比增长 15.99%",
+  "claim_type": "fact",
+  "verdict": "pending"
+}
+```
+
+- `claim_type`: `fact` or `inference`. Inferences need no source but must be
+  labeled in the report.
+- `verdict`: `supported` / `partially_supported` / `contradicted` /
+  `not_found` / `stale` / `inference` / `ambiguous` / `pending`.
+- No quote → not a fact. Downgrade to inference or remove.
+
+## Verification levels
+
+| Level | Check | Status |
+|---|---|---|
+| V1 | Runtime snapshot (path contained + sha256 re-checked) and quote matches the snapshot | implemented |
+| V2 | V1 + value/period/unit, claim numbers in quote, direction/negation consistency, text overlap | implemented |
+| V3 | V2 + independent LLM says supported + snapshot hash verified | implemented |
+| V4 | High-stakes claim has a second independent source or an explicit conflict | planned |
+
+## Output contract
+
+```
+runs/<run-id>/
+  manifest.json
+  sources.jsonl              # source_id, url, final_url, status, hash, published_at
+  snapshots/                 # runtime snapshots (verbatim evidence)
+  claims/claims.jsonl
+  claims/claims.verified.jsonl
+  claims/claims.llm-verified.jsonl
+  outputs/audit.md           # audit mode: risk-ordered findings (human)
+  outputs/audit.json         # audit mode: machine-readable
+  outputs/conflicts.md/json  # cross-source numeric conflicts
+  outputs/verification.md    # deterministic ledger
+  outputs/report.md
+```
+
+## Hard rules
+
+- Never write a factual sentence without a claim id and a snapshot.
+- Never hand-copy a quote if the audit tool can cut it from the snapshot.
+- Never let the writer be the only verifier.
+- Never give the independent LLM verifier the report, the writer's reasoning, or
+  another claim's verdict — only the claim, source metadata, quote, snapshot excerpt.
+- Never treat a URL, a search snippet, or a model's memory as evidence.
+- Never treat a 404/error page as a source; if a fetch failed, say the source is
+  missing instead of quoting around it.
+- Never mix statistical scopes (e.g. 495.50 亿 vs 约 440 亿) without recording
+  both and their definitions. A detected conflict is **not** resolved by
+  averaging or by picking one silently.
+- Never keep an unsupported claim as a fact; label it inference, unverified, or remove it.
+- Never fetch at scale with an agent when a deterministic tool is available.
+- Never load the whole knowledge base into the prompt; retrieve relevant excerpts only.
+- Never install an agent/plugin/project without user approval and a manifest.
+
+## Transparency / usage signal
+
+At the start say: **"Using VeriResearch; run directory: <path>."**
+At the end read `outputs/audit.json` (audit mode) or `outputs/verification.json`
+(research mode) and report its `counts`, `failed`/`unsafe`, `citation_rate`,
+and the conflict count. If no run directory or claim ledger exists, the task was
+ordinary writing, not VeriResearch.
+
+## References
+
+- `docs/STRATEGY.md` — positioning, target user, metrics.
+- `recipes/report-verification.md` — audit recipe.
+- `recipes/market-research.md` — market/competitive report recipe.
+- `skills/source-policy/SKILL.md` — source hierarchy, freshness, conflicts.
+- `skills/citation-style/SKILL.md` — claim ids, citations, fact/inference labels.
+- `scripts/run.py` — CLI entry (`run.py audit` is the main command).
+- `scripts/audit.py` — report → claim ledger → evidence pack.
+- `scripts/conflicts.py` — cross-source numeric conflicts.
+- `scripts/llm_verify.py` — independent LLM verifier.
+- `scripts/repair.py` — repair actions for failed claims.

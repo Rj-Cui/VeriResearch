@@ -1,0 +1,3 @@
+{"claim_id":"c1","text":"2025 年中国网络文学营收 574.72 亿元","value":574.72,"unit":"亿元","period":"2025","scope":"音数协口径","source_id":"s1","quote":"2025 年中国网络文学市场营收 574.72 亿元，同比增长 15.99%","claim_type":"fact","verdict":"pending"}
+{"claim_id":"c2","text":"2024 年中国网络文学用户规模 5.75 亿","value":5.75,"unit":"亿","period":"2024","scope":"CNNIC 用户规模","source_id":"s2","quote":"2024 年我国网络文学用户规模达 5.75 亿，占网民整体的 51.9%","claim_type":"fact","verdict":"pending"}
+{"claim_id":"c3","text":"东方玄幻正在分裂为传统玄幻、都市高武、同人领主、免费保底四条供给链","claim_type":"inference","verdict":"inference"}

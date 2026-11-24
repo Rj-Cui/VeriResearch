@@ -1,0 +1,58 @@
+{
+  "host": "auto",
+  "output_root": "auto",
+  "language": "auto",
+  "source_policy": "balanced",
+  "freshness_months": 18,
+  "max_sources": 30,
+  "max_parallel": 4,
+  "verification": {
+    "level": "V3",
+    "independent": true,
+    "min_quote_ratio": 0.9,
+    "llm": {
+      "enabled": false,
+      "provider": "command",
+      "command": [
+        "codebuddy",
+        "-p",
+        "--output-format",
+        "json",
+        "--max-turns",
+        "1",
+        "--tools",
+        ""
+      ],
+      "model": "codebuddy",
+      "base_url": "https://api.openai.com/v1",
+      "api_key_env": "OPENAI_API_KEY",
+      "timeout_seconds": 90,
+      "max_snapshot_chars": 4000,
+      "max_claims": 50,
+      "retries": 1,
+      "workers": 1
+    }
+  },
+  "skills": {
+    "mode": "whitelist",
+    "allow": [
+      "source-policy",
+      "citation-style"
+    ],
+    "threshold": 0.7
+  },
+  "fetch": {
+    "tool": "auto",
+    "mode": "local",
+    "timeout_seconds": 45,
+    "save_html": true,
+    "retries": 1,
+    "per_domain": 2,
+    "allow_private_networks": false,
+    "agent_command": ""
+  },
+  "budgets": {
+    "max_main_calls": 50,
+    "max_run_minutes": 10
+  }
+}

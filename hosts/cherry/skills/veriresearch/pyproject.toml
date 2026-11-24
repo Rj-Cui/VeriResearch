@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veriresearch"
+version = "0.2.1"
+description = "Verifiable, claim-by-claim fact checking for research reports (local-first)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "VeriResearch"}]
+keywords = ["research", "verification", "citations", "claims", "audit"]
+dependencies = []
+
+[project.optional-dependencies]
+# Optional deterministic fetch backend (Scrapling CLI). The core tool uses only
+# the Python standard library.
+stealth = ["scrapling>=0.2"]
+
+[project.scripts]
+vr = "scripts.cli:main"
+veriresearch = "scripts.cli:main"
+
+[tool.setuptools]
+packages = ["scripts"]

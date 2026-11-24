@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veriresearch"
+version = "0.2.1"
+description = "Verifiable, claim-by-claim fact checking for research reports (local-first)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "VeriResearch"}]
+keywords = ["research", "verification", "citations", "claims", "audit"]
+dependencies = []
+
+[project.optional-dependencies]
+# Optional deterministic fetch backend (Scrapling CLI). The core tool uses only
+# the Python standard library.
+stealth = ["scrapling>=0.2"]
+# Optional richer PDF text extraction.  .docx works with the standard library
+# (zip + XML); PDF works without this too, but CJK/CID-encoded PDFs need pypdf.
+doc = ["pypdf>=4"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E501"]
+
+[project.scripts]
+vr = "scripts.cli:main"
+veriresearch = "scripts.cli:main"
+
+[tool.setuptools]
+packages = ["scripts"]

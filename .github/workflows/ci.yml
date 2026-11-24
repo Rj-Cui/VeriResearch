@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }} / py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # The core has ZERO third-party dependencies on purpose.  Do not add an
+      # install step: that promise should be tested, not assumed.
+      - name: Environment (doctor)
+        run: python -m scripts.cli doctor
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Audit benchmark (recall / false alarm)
+        run: python scripts/bench.py --write bench/RESULTS.md
+      - name: Benchmark must stay above the promised thresholds
+        run: python scripts/bench.py
+
+  reproducible:
+    name: benchmark is deterministic
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run the benchmark twice and compare
+        run: |
+          python scripts/bench.py --json > /tmp/bench1.json || true
+          python scripts/bench.py --json > /tmp/bench2.json || true
+          python -c "import json; a=json.load(open('/tmp/bench1.json')); b=json.load(open('/tmp/bench2.json')); assert (a['recall'], a['false_alarm']) == (b['recall'], b['false_alarm']), (a, b); print('reproducible:', a['recall'], a['false_alarm'])"

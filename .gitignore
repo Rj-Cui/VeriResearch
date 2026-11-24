@@ -1,0 +1,23 @@
+# Local run output (never commit user research data)
+runs/
+config/local.json
+
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtualenvs / editor noise
+.venv/
+.idea/
+.vscode/
+*.log
+.DS_Store

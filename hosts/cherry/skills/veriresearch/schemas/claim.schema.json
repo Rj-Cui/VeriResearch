@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://veriresearch.local/schemas/claim.schema.json",
+  "title": "VeriResearch Claim",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claim_id",
+    "text",
+    "claim_type",
+    "verdict"
+  ],
+  "properties": {
+    "claim_id": {
+      "type": "string",
+      "pattern": "^c[0-9]+(-[0-9]+)?$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "value": {
+      "type": ["number", "string", "null"]
+    },
+    "unit": {
+      "type": ["string", "null"]
+    },
+    "period": {
+      "type": ["string", "null"]
+    },
+    "scope": {
+      "type": ["string", "null"]
+    },
+    "source_id": {
+      "type": ["string", "null"]
+    },
+    "quote": {
+      "type": ["string", "null"]
+    },
+    "claim_type": {
+      "type": "string",
+      "enum": ["fact", "inference"]
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "supported",
+        "partially_supported",
+        "contradicted",
+        "not_found",
+        "stale",
+        "inference",
+        "ambiguous"
+      ]
+    },
+    "confidence": {
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    },
+    "checked_by": {
+      "type": ["string", "null"]
+    },
+    "checked_at": {
+      "type": ["string", "null"]
+    },
+    "notes": {
+      "type": ["string", "null"]
+    },
+    "deterministic_verdict": {
+      "type": ["string", "null"]
+    },
+    "llm_verdict": {
+      "type": ["string", "null"]
+    },
+    "llm_confidence": {
+      "type": ["string", "null"]
+    },
+    "llm_reason": {
+      "type": ["string", "null"]
+    },
+    "evidence_level": {
+      "type": ["string", "null"]
+    },
+    "snapshot_hash_verified": {
+      "type": "boolean"
+    },
+    "source_bound": {
+      "type": "boolean"
+    },
+    "quote_ratio": {
+      "type": "number"
+    },
+    "quote_match": {
+      "type": "string",
+      "enum": ["none", "fuzzy", "exact"]
+    },
+    "text_overlap": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "quote_origin": {
+      "type": ["string", "null"],
+      "enum": ["sentence", "span", "manual", null]
+    },
+    "quote_coverage": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "audit": {
+      "type": ["object", "null"],
+      "description": "Audit-mode metadata: sentence, block kind, citations, anchors, mismatch hints."
+    }
+  }
+}

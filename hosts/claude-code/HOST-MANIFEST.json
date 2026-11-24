@@ -1,0 +1,207 @@
+{
+  "schema": "veriresearch.host-package.v1",
+  "generated_at": "2026-11-24T21:52:50+08:00",
+  "source": "D:\\VeriResearch",
+  "files": [
+    {
+      "path": ".claude-plugin/plugin.json",
+      "sha256": "a621fa9cfc52b999e2771c3c0a2682e66ef0e9b5f59f49c7252b197d3acc7bc5",
+      "bytes": 453
+    },
+    {
+      "path": "commands/veriresearch.md",
+      "sha256": "50843116fbcf9ae55e81c13c16e5e3cb985216e63830a5076b4b6894740e2539",
+      "bytes": 300
+    },
+    {
+      "path": "skills/veriresearch/.version",
+      "sha256": "196666d6a7eb4583fb9cb1e159971010b2e29b5b752aa73f456e0e2061b6425f",
+      "bytes": 5
+    },
+    {
+      "path": "skills/veriresearch/bench/cases.json",
+      "sha256": "692155d1a6835cdb15d244d3b5154098a36a6c6497cb9e2788298854678a84ad",
+      "bytes": 16828
+    },
+    {
+      "path": "skills/veriresearch/bench/README.md",
+      "sha256": "c3503ded5002a39de7a9a92435ff9b85650123cea30d052020f389c9c3bc2df7",
+      "bytes": 3571
+    },
+    {
+      "path": "skills/veriresearch/bench/RESULTS.md",
+      "sha256": "92eed2dedde58dffb91f57d3ea4866e6122cf081b2f7b23a438332aa9938ebed",
+      "bytes": 1580
+    },
+    {
+      "path": "skills/veriresearch/config/default.json",
+      "sha256": "b023450176f96c09caafb01d101683451998247d0fe041f6b617fa50c4349633",
+      "bytes": 1162
+    },
+    {
+      "path": "skills/veriresearch/docs/AUDIT-2026-11.md",
+      "sha256": "94036f979d006ddda7aa788fdf45b997183edab08169e0390e9b18f01f476ff5",
+      "bytes": 16410
+    },
+    {
+      "path": "skills/veriresearch/docs/STRATEGY.md",
+      "sha256": "14a89c6c744896ace0ca4112127e0d85d4ccfc480f9d2f8639652e7abffdb68c",
+      "bytes": 13977
+    },
+    {
+      "path": "skills/veriresearch/LICENSE",
+      "sha256": "176b6240f01b7db834049b6cf2300e7bffc8f564d59d97db630e023e813dd397",
+      "bytes": 1082
+    },
+    {
+      "path": "skills/veriresearch/pyproject.toml",
+      "sha256": "517ef257363b0ab6fd10d264a40dd6665e0e790741e88ffcc8d95db4712b7447",
+      "bytes": 746
+    },
+    {
+      "path": "skills/veriresearch/recipes/market-research.md",
+      "sha256": "0170377c0e4103c7252504d6b68c8da0e1bf26266590b449ec67f26f04ab1b47",
+      "bytes": 2768
+    },
+    {
+      "path": "skills/veriresearch/recipes/report-verification.md",
+      "sha256": "06e299657207c456a57b33e671c0eaba8f9e396a0b0b528440a986a2faa3e56b",
+      "bytes": 3475
+    },
+    {
+      "path": "skills/veriresearch/requirements.txt",
+      "sha256": "0876d3b3b40f76ebd13e086aae5b9951b71ae9c0ed18be81e397019fffab8d54",
+      "bytes": 460
+    },
+    {
+      "path": "skills/veriresearch/schemas/claim.schema.json",
+      "sha256": "63a1379fa5f26a58b92066344ee19e34df433896aca048e5dee34bd5d38bc729",
+      "bytes": 2473
+    },
+    {
+      "path": "skills/veriresearch/schemas/run.schema.json",
+      "sha256": "8ab653b7240d72f8826cc9ab01170fbac7e6b7409b2c0b9b8133e55e6ef43781",
+      "bytes": 1017
+    },
+    {
+      "path": "skills/veriresearch/schemas/source.schema.json",
+      "sha256": "38b48a96e2b14cc50fee4ceae999bbb79607faf8ca366ceceb48da061a7adb94",
+      "bytes": 1213
+    },
+    {
+      "path": "skills/veriresearch/scripts/__init__.py",
+      "sha256": "90fac1e21a6ca9eea7534a5032b8d3dba43698d096bdc0604fae81d16cf33208",
+      "bytes": 28
+    },
+    {
+      "path": "skills/veriresearch/scripts/audit.py",
+      "sha256": "b787c1de8822601057534c540f8ad6332656d416cd3a0e16ca1d36f3d601bdfa",
+      "bytes": 58462
+    },
+    {
+      "path": "skills/veriresearch/scripts/bench.py",
+      "sha256": "438d2aaf4811b439f8e1f67faa1ab84429d30f64c3597b67f56274d3ecba9d15",
+      "bytes": 14370
+    },
+    {
+      "path": "skills/veriresearch/scripts/checks.py",
+      "sha256": "32d001400deb3c420b4a4e017b6f9d823bc293067c828222d5e34f0fec5a34e4",
+      "bytes": 3977
+    },
+    {
+      "path": "skills/veriresearch/scripts/claims.py",
+      "sha256": "203bda0d793c63e1e0785c95a9fa3917b2819d16bf39a0c68e55037a889fa532",
+      "bytes": 3832
+    },
+    {
+      "path": "skills/veriresearch/scripts/cli.py",
+      "sha256": "11456c68cdacd169e5875d6b3f9801425e9666107971406be6aee83226333a5c",
+      "bytes": 8216
+    },
+    {
+      "path": "skills/veriresearch/scripts/config.py",
+      "sha256": "b93783d667d003e2a288bda92ee41434667e01940051b8f20b3d171e8e06b686",
+      "bytes": 7375
+    },
+    {
+      "path": "skills/veriresearch/scripts/conflicts.py",
+      "sha256": "4964cbf2d4cf95b6d8c75d03aea824e592f946afea58b308fe7d34efab05eb0a",
+      "bytes": 15502
+    },
+    {
+      "path": "skills/veriresearch/scripts/discover.py",
+      "sha256": "b11f9fa3cba78edd2715ffea817b8bb4c215b493b6316b29952eac62384c1a6d",
+      "bytes": 9006
+    },
+    {
+      "path": "skills/veriresearch/scripts/fanout.py",
+      "sha256": "9f5f669ce2cabfd4254cc7e8f03e1226a094f4a7b9fa5e1970db903e8c2b163b",
+      "bytes": 7665
+    },
+    {
+      "path": "skills/veriresearch/scripts/fetch.py",
+      "sha256": "9c6e3cab265c7b57e2318451f0e448c856136fd6c4141aed898aa75a46a3b522",
+      "bytes": 38918
+    },
+    {
+      "path": "skills/veriresearch/scripts/llm_verify.py",
+      "sha256": "363dd837a20290268233f4d8be4df812f10a575734b3d29c79355f48c95911df",
+      "bytes": 24098
+    },
+    {
+      "path": "skills/veriresearch/scripts/repair.py",
+      "sha256": "e4ecd87e659c6f776a56aa14150a68c3734b2b2038db6eed7645e6e75ba92ce0",
+      "bytes": 7027
+    },
+    {
+      "path": "skills/veriresearch/scripts/report.py",
+      "sha256": "9c990f00ef93adcadb1c6a1b319c408bd1142821440b06c710aefeb0734eba5a",
+      "bytes": 9199
+    },
+    {
+      "path": "skills/veriresearch/scripts/run.py",
+      "sha256": "b56caf853833af680d3276084f107712ba4bb635625ee60d24be8ecef5b10dad",
+      "bytes": 21460
+    },
+    {
+      "path": "skills/veriresearch/scripts/storage.py",
+      "sha256": "e9e62499dcbf7c101cce6141016fe6649dd29f05d50580f863e41b6ed191ea6b",
+      "bytes": 3865
+    },
+    {
+      "path": "skills/veriresearch/scripts/util.py",
+      "sha256": "2567c9743bd5b9a7f3177cd552730ffad635e26f1cfc4716a39af613f34e8c28",
+      "bytes": 19176
+    },
+    {
+      "path": "skills/veriresearch/scripts/verify.py",
+      "sha256": "fb94112229aded8160cc73fbe7416591a8a517a0c051f591142c11e95469e274",
+      "bytes": 25517
+    },
+    {
+      "path": "skills/veriresearch/scripts/workspace.py",
+      "sha256": "ed07e159a26ff85fe0112d8a4eda82586807f361d9ff365b100c6aec78f8d3ac",
+      "bytes": 7746
+    },
+    {
+      "path": "skills/veriresearch/SKILL.md",
+      "sha256": "733c5aa47b76eeb6033e34fe047f46a63e05fbaa9c8ae6a0aad5db16a16e626c",
+      "bytes": 8674
+    },
+    {
+      "path": "skills/veriresearch/skills/citation-style/SKILL.md",
+      "sha256": "ad0203daf0107b8e6d1a9c9fa10f7021e1a35c54f8d626a6d157eeaf2a7443b1",
+      "bytes": 1859
+    },
+    {
+      "path": "skills/veriresearch/skills/source-policy/SKILL.md",
+      "sha256": "21122e9ee6e1f5a27a813ea64d62dc1f6899768e499d901617d921d0bb560b74",
+      "bytes": 2871
+    },
+    {
+      "path": "skills/veriresearch/templates/PROJECT.md",
+      "sha256": "e0339dff28d7a0c1ce50133af028ec0f51c7570930d8d5e23b8de884c25770a9",
+      "bytes": 798
+    }
+  ]
+}

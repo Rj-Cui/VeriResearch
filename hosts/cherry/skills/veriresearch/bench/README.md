@@ -1,0 +1,80 @@
+# 审计基准（bench）
+
+一个**离线、可复现**的评测，用来回答两个问题：
+
+- **召回**：我们故意埋进去的错误（编造数字、张冠李戴、方向反转、单位/期间错配、无引用、口径冲突），实际查出多少？
+- **误报**：完全正确的引用（对照），被误判多少？
+
+每个用例自带来源与快照，不依赖网络，任何机器跑出来的分数都一样。
+
+```bash
+python scripts/bench.py                 # 跑全部
+python scripts/bench.py --verbose       # 逐条检查项
+python scripts/bench.py --case market-three-scopes
+python scripts/bench.py --write bench/RESULTS.md
+vr bench                                # 安装后用统一入口
+```
+
+退出码：`0` 达到阈值；`1` 低于阈值（默认 recall ≥ 0.9、false alarm ≤ 0.1），可用于 CI。
+
+## 当前结果
+
+见 [`RESULTS.md`](RESULTS.md)（由 `--write` 生成）。摘要：
+
+| 指标 | 数值 |
+|---|---|
+| 核心用例 | 9 个 / 39 项检查 |
+| 注入错误检出率 | 11/11（100%） |
+| 误报率 | 0/16（0%） |
+| 已知能力边界 | 2/5 达到期望 |
+
+**必须说清楚的三件事**：
+
+1. **这是自己出的卷子**。用例由项目作者编写，样本量小（14 个用例），只能证明“实现没有明显退化”，
+   **不能**代表外部真实报告的检出率。
+2. **已知边界是故意放进去的**。四舍五入的引用、口径错配、中文数字（“百分之三十” vs 30%）目前
+   查不出，用 `informational` 用例计量并明示，而不是把它们从基准里删掉。
+3. **阈值是下限**。调参不能解决语义问题；那需要独立 LLM 复核（V3）。v0.3 的目标是用 20–50 份
+   真实外部报告（Kimi / GPT Researcher / 人写）扩充本基准。
+
+## 用例格式
+
+`cases.json` 里每个用例：
+
+```json
+{
+  "id": "unique-id",
+  "title": "人读标题",
+  "informational": false,          // true = 已知边界用例，只记录不计入 recall/误报
+  "sources": {
+    "s1": {"url": "https://...", "title": "...", "text": "快照正文（逐字）"}
+  },
+  "report": "# Markdown 报告正文（含 [1] 引用与参考列表）",
+  "expect": [
+    {"contains": "495.50", "verdict": "supported", "why": "control"},
+    {"contains": "512.8", "verdict": "not_found", "why": "fabricated"}
+  ],
+  "expect_flags": [
+    {"contains": "6.38", "flag": "auto_matched"}
+  ],
+  "expect_absent": ["只应出现在代码块里的数字"],
+  "expect_conflicts": 1,
+  "expect_claim_count_min": 2,
+  "expect_claim_count_max": 4
+}
+```
+
+- `expect.verdict` 可以是字符串或候选列表（多个可接受结果）。
+- 期望 `supported` 的条目算**对照**（进入误报率分母）；其余算**注入错误**（进入召回分母）。
+- `expect_flags` 检查 `audit` 元数据里的 `uncited` / `auto_matched` / `citation_mismatch`。
+- `expect_conflicts` 检查高置信冲突组数量。
+- `informational: true` 的用例只出现在「已知能力边界」表里，不参与阈值判定。
+
+## 加用例
+
+1. 复制一个现有用例，改 `id` / `sources` / `report`。
+2. 快照文本要**逐字**包含你想让引擎引用的句子（审计会从快照切片当引文）。
+3. 报告里的链接必须与 `sources.*.url` 完全一致（离线模式不抓取）。
+4. 跑 `python scripts/bench.py --case <id> --verbose` 看实际判定，再决定期望值。
+5. **不要为了让基准变绿而放宽期望**。如果实现做不到，把用例标成 `informational` 并在
+   `docs/AUDIT-2026-11.md` 的「已知边界」里登记。

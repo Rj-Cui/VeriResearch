@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import util  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 COPY_ITEMS = ("skills", "scripts", "schemas", "templates", "recipes", "docs", "bench")
 IGNORE = shutil.ignore_patterns(
     "__pycache__", "*.pyc", "*.pyo", ".DS_Store", "runs", "library", "build_hosts.py"

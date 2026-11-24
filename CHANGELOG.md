@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.2.2 (2026-11-24) — 把最后一圈闭环接上
+
+### Added
+- **V3 独立语义复核接线**：`vr audit --llm auto|none|command|openai`。
+  `auto` 只在配置了复核模型时运行；未运行会在 `outputs/audit.md` 明确写
+  「V3 未运行 + 原因 + 如何启用」，不假装跑过。LLM 比确定性更宽松时不覆盖确定性结论，
+  复核命令挂掉也不影响审计主体。
+- **PDF / Word 输入**：新增 `scripts/ingest.py`。docx 用标准库（zip + XML）；
+  PDF 后端降级 `pypdf → PyPDF2 → PyMuPDF → pdfminer → pdftotext → 内置 stdlib`。
+  CJK/CID 编码与扫描件按「可读率 <30%」诚实失败并给出建议，不输出乱码。
+- **修复闭环**：`repair.py` 为每条问题 claim 生成 0–3 条改写候选（引文必为快照原样切片），
+  `--apply safest|aggressive` 应用后自动重跑确定性核查，写 `claims.repaired.jsonl`，
+  不覆盖原 ledger；判定变差自动回滚并标 `rejected_regression`。
+- **口径词检查**：claim 漏掉「规模以上 / 重点平台 / 上市公司 / 样本」等限定词，
+  或来源口径比断言更窄 → `partially_supported`。
+- **中文数字归一**：`百分之三十`、`三成`、`三千五百万` 归一后再比对。
+- **近似引用告警**：无精确锚点时找 ±1% 内的最近数字，判 `partially_supported` 并写差异百分比。
+- git 仓库初始化 + `.github/workflows/ci.yml`（Ubuntu/Windows × Py3.10–3.13 跑单测与基准，
+  另有「基准两次结果必须一致」的可复现性 job）；`ruff` 配置。
+
+### Fixed
+- 图片 URL / 日期路径里的数字（`.../2018/0510/x.jpg`）不再被当成近似匹配证据，
+  否则会产生假的「张冠李戴」指控。
+- `canonical_number` 对超过 15 位的数字串返回 None（文件名/ID 会退化成浮点指数导致假匹配）。
+- 中文数字引文（`百分之三十`）与 claim（`30%`）之间的单位检查不再误判。
+
+### Changed
+- 版本号单源：`scripts/cli.py` 从 `pyproject.toml` 读取，测试断言与 `SKILL.md` 一致。
+- 清理仓库冗余：删除可再生的 `hosts/` 生成副本（改为 `.gitignore` + 一条命令生成）、
+  未使用的 `library/` 脚手架、过时的 `MIGRATION.md`、旧 demo run、`config/local.json`、
+  以及所有 `__pycache__`。
+
+### Tests
+- 155 → **194** 条，全部通过（新增 `test_ingest.py`、`test_repair_rewrite.py`、`test_llm_audit.py`）。
+
 ## v0.2.1 (2026-11-24) — 把「准不准」变成可测的数字
 
 ### Added

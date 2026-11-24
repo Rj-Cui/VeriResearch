@@ -153,6 +153,11 @@ def canonical_number(token: Any) -> str | None:
     raw = raw.removesuffix("%").strip()
     if not raw:
         return None
+    digits = re.sub(r"[^0-9]", "", raw)
+    if len(digits) > 15:
+        # Filenames / IDs / hashes produce absurd digit runs; Decimal would turn
+        # them into exponents and create fake matches.  Treat them as non-numeric.
+        return None
     try:
         return str(Decimal(raw).normalize())
     except (InvalidOperation, ValueError):

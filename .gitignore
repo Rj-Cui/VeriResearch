@@ -1,4 +1,4 @@
-# Local run output (never commit user research data)
+﻿# Local run output (never commit user research data)
 runs/
 config/local.json
 
@@ -21,3 +21,9 @@ dist/
 .vscode/
 *.log
 .DS_Store
+# Generated host packages (python scripts/build_hosts.py)
+hosts/cherry/skills/
+hosts/claude-code/skills/
+hosts/claude-code/.claude-plugin/
+hosts/claude-code/commands/
+hosts/*/HOST-MANIFEST.json

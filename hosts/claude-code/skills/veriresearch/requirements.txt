@@ -1,9 +1,0 @@
-# VeriResearch core: zero third-party dependencies (Python >= 3.10).
-# Nothing in this file is required to run the tool.
-#
-# Optional: deterministic fetch backend (Scrapling CLI). Install explicitly when
-# you want the "scrapling" fetch backend instead of urllib:
-#   python -m pip install "scrapling>=0.2"
-# or install the packaged extra:
-#   python -m pip install "veriresearch[stealth]"
-# scrapling>=0.2   # optional — uncomment to install with this file

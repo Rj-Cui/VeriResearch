@@ -74,7 +74,7 @@ runs/<ts>-audit-<slug>/
 |---|---|---|
 | 注入错误检出率 | ≥ 90% | 11/11（100%，作者自编 9 用例） |
 | 误报率 | ≤ 10% | 0/16（0%） |
-| 已知能力边界 | 明示不粉饰 | 2/5 达到期望 |
+| 已知能力边界 | 明示不粉饰 | 4/6 达到期望（2 个仍需 LLM） |
 | 每条 claim 有 V1–V3 证据 | 100% | verification.json |
 | 引文匹配率 | ≥ 90% | quote_match=exact 占比（audit 生成的引文天然 exact） |
 | `not_found` 在正文事实部分 | 0 | report.md「未通过核查」为空 |
@@ -113,5 +113,5 @@ brief -> plan -> discover -> fetch -> extract claims(host agent) -> draft
 3. **v0.2（已完成，定位切换）**：`audit` 主入口（报告 → claim ledger → 证据包）；跨来源口径冲突检测；核查硬化（方向/否定一致性、文本重合度、hash 与状态诚实性、unsafe 口径）；可移植性（路径解析、打包、`vr` 命令）；定位与审计文档。
 4. **v0.2.1（已完成）**：公开基准 `bench/`（9 核心 + 5 已知边界用例，离线可复现）；hash 根写入 manifest + ledger 篡改检测；重复内容不冒充独立佐证；`parse_date` 月份修正；self-check 接线；`llm_verify` 摘录口径统一与陈旧判定告警。
 5. **v0.3（计划）**：用 20–50 份外部真实报告扩充 benchmark；LLM 语义复核接线（V3 默认路径）；PDF/docx 输入；`repair` 生成改写候选并重跑。
-6. v0.4：团队模式（多报告批量核查、来源库复用、复核流转记录）。
-7. v1.0：两个宿主验证 + 3 个真实任务基准 + 公开 citation accuracy 指标。
+7. v0.4：团队模式（多报告批量核查、来源库复用、复核流转记录）。
+8. v1.0：两个宿主验证 + 3 个真实任务基准 + 公开 citation accuracy 指标。

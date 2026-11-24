@@ -556,6 +556,18 @@ def _anchor_coverage(anchors: set[str], numbers: set[str]) -> float:
     return len(anchors & numbers) / len(anchors)
 
 
+def _prose_like(text: str, claim_text: str) -> bool:
+    """Reject quote candidates that are URLs, paths or filenames.
+
+    Image URLs like ``.../2018/0510/MAIN....jpg`` contain numbers that could
+    accidentally match a claim's value; they are never evidence.
+    """
+    claim_cjk = len(re.findall(r"[\u4e00-\u9fff]", claim_text))
+    if claim_cjk >= 3:
+        return len(re.findall(r"[\u4e00-\u9fff]", text)) >= 3
+    return len(re.findall(r"[A-Za-z]", text)) >= 10
+
+
 def locate_quote(claim_text: str, snapshot: str | None,
                  index: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Find the best verbatim quote for a claim inside one snapshot.
@@ -645,6 +657,11 @@ def locate_quote(claim_text: str, snapshot: str | None,
             target_value = None
         if target_value:
             for entry in index:
+                text = snapshot[entry["start"]:entry["end"]]
+                # A near match must still look like a sentence: image URLs and
+                # date paths contain numbers (0510) that are not evidence.
+                if not _prose_like(text, claim_text):
+                    continue
                 for number in entry["numbers"]:
                     try:
                         candidate_value = float(number)
@@ -653,7 +670,6 @@ def locate_quote(claim_text: str, snapshot: str | None,
                     if candidate_value == target_value:
                         continue
                     if abs(candidate_value - target_value) / abs(target_value) <= 0.01:
-                        text = snapshot[entry["start"]:entry["end"]]
                         if context_chars(text) >= MIN_QUOTE_CONTEXT:
                             return {
                                 "quote": text,

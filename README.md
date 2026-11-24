@@ -63,6 +63,7 @@ c7  营业收入同比下降 29.37% [1]              contradicted
 ```bash
 # 0. 安装（核心零依赖；Python ≥ 3.10）
 pip install -e .          # 装出 vr 命令
+# 或：pip install -e ".[doc]"  # 额外支持 CJK/扫描版 PDF（pypdf）
 # 或者不安装，直接用脚本：
 python scripts/run.py audit --report report.md
 
@@ -72,6 +73,9 @@ vr audit --report report.md
 # 2. 看结果
 cat runs/<run-id>/outputs/audit.md
 ```
+
+支持的输入：`.md` / `.txt` / `.html` / `.docx` / `.pdf`（docx 用标准库解析；PDF 在缺少
+解析库或遇到 CJK/CID 编码、扫描件时会明确报错并给建议，不会读出一堆乱码）。
 
 离线复用已抓好的快照：
 
@@ -86,6 +90,28 @@ vr audit --report report.md --urls urls.txt
 ```
 
 `urls.txt` 每行 `标题<TAB>URL` 或只有 URL。
+
+### 语义复核（V3）：什么时候需要
+
+确定性核查只判「字面、数值、方向、口径词、出处」。**四舍五入的引用、口径措辞是否成立、
+夸大表述**这类问题只有模型能判。默认 `--llm auto`：配置了复核模型就跑，没配置就明确报
+「V3 未运行 + 原因」，不假装跑过。
+
+```bash
+vr audit --report report.md --llm command --llm-command 'your-cli'   # prompt 走 stdin
+vr audit --report report.md --llm openai                             # 需 OPENAI_API_KEY
+vr audit --report report.md --llm none                               # 只要确定性核查
+```
+
+### 修复闭环
+
+```bash
+python scripts/repair.py --run <id> --json            # 每条问题 claim 的改写候选
+python scripts/repair.py --run <id> --apply safest    # 应用安全候选并自动重跑核查
+```
+
+`--apply` 只写 `claims/claims.repaired.jsonl`，**不会覆盖**你的原始 ledger，也不会自动改写
+报告正文；应用后如果某条判定变差会自动回滚该条。
 
 ### 核查 VeriResearch 自己生成的报告
 
@@ -125,6 +151,8 @@ vr run --slug demo --urls urls.txt --claims claims.jsonl --title "Demo"
 | 数字在不在源里 | `not_found` | ✅ | 引文无法定位到快照中的数字锚点 |
 | 方向是否一致 | `contradicted` | ✅ | 增长/下降、否定词与来源相反 |
 | 口径是否冲突 | `outputs/conflicts.md` | ✅ | 同单位 + 同期间 + 同名指标 + 不同数值 + 不同来源 |
+| 统计口径词 | `partially_supported` + note | ✅ | 来源限定「规模以上 / 重点平台 / 上市公司」，断言却没写 |
+| 四舍五入的引用 | `partially_supported` + note | ✅ 近似告警 | `12.35` 写成 `约 12.4` → 找出最近数字并标注差异，不当作精确支持 |
 | 引文是否逐字 | `quote_match` = `exact`/`fuzzy`/`none` | ✅ | 引文由程序从快照切片，`exact` 是构造结果 |
 | 快照是否被改过 | `snapshot_hash_verified` | ✅ | sha256 重算 |
 | 语义是否真的支持 | `evidence_level` = V3 | ❌ 需 LLM | 独立 LLM 复核，读不到报告与作者推理 |
@@ -148,7 +176,7 @@ python scripts/bench.py          # 或：vr bench
 |---|---|---|
 | 注入错误检出率 | **11/11（100%）** | 编造数字 / 张冠李戴 / 方向反转 / 单位期间错配 / 无引用 / 口径冲突 |
 | 误报率 | **0/16（0%）** | 16 个正确引用对照 |
-| 已知能力边界 | 2/5 达到期望 | 四舍五入引用、口径错配、中文数字按设计查不出 |
+| 已知能力边界 | 4/6 达到期望 | 剩下 2 个：四舍五入只给「近似降级」，比较级方向写反查不出 |
 
 **必须说清楚**：核心用例由项目作者编写、只有 9 个，只能证明「实现没有明显退化」，
 **不代表外部真实报告的检出率**；已知边界用例（`informational`）故意保留在基准里计量，
@@ -230,6 +258,9 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch 
 - **数字/期间/单位**：`value=5` 不匹配 `1500`；claim 中的数字必须在引文中出现；
   `亿元/亿`、`万人/万` 视为同一单位。
 - **方向/否定**：claim 与引文的方向词相反（增长 vs 下降、含否定）→ `contradicted`。
+- **统计口径**：来源限定「规模以上 / 重点平台 / 上市公司 / 样本」而断言没写 → `partially_supported`。
+- **中文数字**：`百分之三十`、`三成`、`三千五百万` 会归一成数字后再比对。
+- **近似引用**：找不到精确数字时，±1% 以内的最近数字只给「近似」降级，不会被当成精确支持。
 - **时效**：能从 HTML meta/JSON-LD 提取 `published_at` 时检查 freshness；
   提取不到会标 `freshness unchecked`，不假装已验证。
 - **自检**：`report` / `audit` 生成物会写 `self-check/*-check.json`（存在性、编码、长度、标题）。
@@ -238,6 +269,16 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch 
 - **来源独立性**：统计 unique domains/publishers、重复内容组、每来源被引用次数。
 - **仍未做**：retraction/DOI 检查、URL 可达性复检、强制第二来源、外部报告扩充的 benchmark（进行中）。
 - **LLM 复核是建议，不是保证**：它只读 claim + quote + snapshot；`ambiguous` 留给人工。
+
+## 工程与 CI
+
+- 核心零第三方依赖（只用标准库）；`scrapling`（抓取后端）与 `pypdf`（PDF）都是可选。
+- 单元测试：`python -m unittest discover -s tests`（162 条，不联网）。
+- 基准门禁：`python scripts/bench.py`（recall / false alarm 低于阈值即非零退出）。
+- CI：`.github/workflows/ci.yml` 在 Ubuntu + Windows × Python 3.10–3.13 上跑测试与基准，
+  并验证基准可复现（跑两次结果必须一致）。
+- Lint（可选）：`pip install ruff && ruff check scripts tests`（配置在 `pyproject.toml`）。
+- 初始化了 git 仓库；`runs/`、`config/local.json` 不纳入版本控制。
 
 ## 设计原则
 
@@ -259,15 +300,17 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch 
 | `docs/STRATEGY.md` | 定位决策书（为什么不做生成器） |
 | `docs/AUDIT-2026-11.md` | 技术审计：问题清单与修复对照 |
 | `scripts/audit.py` | ★ 报告核查：report → claim ledger → 证据包 |
+| `scripts/ingest.py` | 输入解析：md/txt/html/docx/pdf（stdlib 优先，可选 pypdf） |
 | `scripts/conflicts.py` | 跨来源数值冲突检测 |
 | `scripts/run.py` | CLI：init/discover/fetch/verify/report/status/audit/run |
-| `scripts/verify.py` | 确定性核查（快照/引文/数字/方向/hash） |
+| `scripts/verify.py` | 确定性核查（快照/引文/数字/方向/口径/hash） |
 | `scripts/fetch.py` | 本地抓取与快照（状态诚实、错误页识别、去重） |
-| `scripts/llm_verify.py` | 独立 LLM 复核（`--workers` 并行） |
-| `scripts/repair.py` | 未通过 claim 的动作清单（不自动改写） |
+| `scripts/llm_verify.py` | 独立 LLM 复核（V3，`--workers` 并行） |
+| `scripts/repair.py` | 改写候选 + 应用 + 自动重跑（不覆盖原 ledger） |
 | `scripts/cli.py` | `vr` / `veriresearch` 统一入口（含 `doctor`） |
 | `scripts/bench.py` | 离线基准：注入错误检出率与误报率 |
 | `bench/` | 基准用例（`cases.json`）与结果（`RESULTS.md`） |
+| `.github/workflows/ci.yml` | CI：测试 + 基准 + 基准可复现性 |
 | `schemas/` | claim/source/run 的 JSON Schema |
 | `recipes/` | 任务配方：`report-verification.md`（主）、`market-research.md` |
 | `tests/` | 不依赖外部模型的单元测试 |

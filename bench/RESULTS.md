@@ -18,14 +18,15 @@
 
 ## 已知能力边界（不计入上面的 recall / 误报率）
 
-这些用例是确定性核查**按设计做不好**的场景，用来量化边界而不是粉饰：2/5 达到期望。
+这些用例是确定性核查**按设计做不好**的场景，用来量化边界而不是粉饰：4/6 达到期望。
 
 | 用例 | 期望 | 实际 | 是否达到 |
 |---|---|---|---|
-| limit-rounded-number | ['supported'] | not_found | **否（已知边界）** |
+| limit-rounded-number | ['supported'] | partially_supported | **否（已知边界）** |
 | limit-superlative | ['partially_supported'] | partially_supported | 是 |
-| limit-scope-mismatch | ['partially_supported'] | supported | **否（已知边界）** |
+| limit-scope-mismatch | ['partially_supported'] | partially_supported | 是 |
 | limit-subject-swap-same-number | ['partially_supported'] | partially_supported | 是 |
-| limit-chinese-numeral | ['supported'] | not_found | **否（已知边界）** |
+| limit-chinese-numeral | ['supported'] | supported | 是 |
+| limit-comparative-order | ['contradicted', 'partially_supported'] | supported | **否（已知边界）** |
 
 > 这些缺口需要独立 LLM 语义复核（V3）或人工判定，不能靠阈值调参解决。

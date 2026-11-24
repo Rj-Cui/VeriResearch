@@ -1,7 +1,7 @@
 ---
 name: veriresearch
 description: Audit an existing report or article for citation problems and produce a per-claim evidence pack (source snapshots, verdicts, cross-source conflict list). 中文：核查报告事实、逐条引用核查、找编造数字/错误引用/口径冲突、生成可复验证据包。也可用于从零做一份带证据的调研。
-version: 0.2.1
+version: 0.2.2
 license: MIT
 ---
 
@@ -19,6 +19,9 @@ Primary (audit mode):
   facts checked before publishing, sending, or signing;
 - the user needs an evidence pack: claim → verdict → source → quote → snapshot;
 - the user suspects fabricated numbers, wrong citations, or conflicting figures.
+
+Accepted inputs: `.md` / `.txt` / `.html` / `.docx` / `.pdf`（PDF 的 CJK 编码与扫描件
+需要 `pip install pypdf`，否则会明确报错而不是读出一堆乱码）。
 
 Secondary (research mode):
 - the user has no report yet and wants one built from a claim ledger;
@@ -57,18 +60,30 @@ This is the main product. Run it before reaching for anything else.
    - **the risk list**: uncited numbers / citations pointing at the wrong
      source / numbers absent from the cited snapshot / cross-source conflicts;
    - the concrete fix actions it lists.
-4. **Optional deeper pass.** For semantic questions the deterministic verifier
-   cannot decide (direction of a trend, scope wording, whether a quote really
-   supports the sentence), run an independent LLM pass — never the writer's
-   model context:
+4. **Independent LLM pass (V3), default `auto`.** Deterministic checks decide
+   "is the number literally in the snapshot"; only a model can decide rounded
+   values, scope wording, or whether the quote really supports the sentence.
+   `auto` runs the pass when a verifier is configured (`verification.llm.enabled`
+   + a command or API key) and reports "V3 未运行 + 原因" when it is not. Never
+   the writer's model context:
 
    ```bash
+   vr audit --report <file> --llm command --llm-command '<cli>'   # or --llm openai
    python scripts/llm_verify.py --run <run> --provider command --command '<cli>'
    ```
 
-5. **Final answer must state**: the run directory, `counts`, the number of
-   uncited / mismatched / conflicting items, which claims need human review, and
-   where `outputs/audit.md` + `snapshots/` are.
+5. **Repair loop (optional).** Turn failed claims into actions *and* rewrite
+   candidates, then re-verify without touching the original ledger:
+
+   ```bash
+   python scripts/repair.py --run <run> --json                  # candidates
+   python scripts/repair.py --run <run> --apply safest          # apply + re-verify
+   ```
+
+6. **Final answer must state**: the run directory, `counts`, `weak`/`failed`,
+   whether the V3 pass ran (and why not), the number of uncited / mismatched /
+   conflicting items, which claims need human review, and where
+   `outputs/audit.md` + `snapshots/` are.
 
 If the report has no links at all (common for AI drafts), say so explicitly: the
 audit can still find uncited numbers, but it cannot verify them without sources.
@@ -123,9 +138,9 @@ Only when the user has no report yet.
 
 | Level | Check | Status |
 |---|---|---|
-| V1 | Runtime snapshot (path contained + sha256 re-checked) and quote matches the snapshot | implemented |
-| V2 | V1 + value/period/unit, claim numbers in quote, direction/negation consistency, text overlap | implemented |
-| V3 | V2 + independent LLM says supported + snapshot hash verified | implemented |
+| V1 | Runtime snapshot (path contained + sha256 re-checked against the manifest anchor) and quote matches the snapshot | implemented |
+| V2 | V1 + value/period/unit, claim numbers in quote, direction/negation consistency, scope wording, text overlap | implemented |
+| V3 | V2 + independent LLM says supported + snapshot hash verified | implemented (`--llm auto`) |
 | V4 | High-stakes claim has a second independent source or an explicit conflict | planned |
 
 ## Output contract

@@ -6,6 +6,8 @@
 - 报告自带引用：88% （7 条有引用标记）
 - 通过核查（supported / inference）：5/8
 - 证据不足（partially_supported / stale / ambiguous）：0，未通过（not_found / contradicted）：3
+- 独立 LLM 复核（V3）：**未运行** —— disabled by --llm none；确定性结论仍是有效的，但语义层（四舍五入、口径措辞、夸大表述）未复核
+  - 启用：`vr audit --report <文件> --llm command --llm-command '<your-cli>'` 或 `--llm openai`（需 OPENAI_API_KEY）
 
 ## 先看这些（按风险排序）
 

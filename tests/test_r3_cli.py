@@ -660,7 +660,10 @@ class PackagedDefaultsTests(_TempConfigTest):
     def test_pyproject_ships_config_and_schemas_as_data(self) -> None:
         text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         try:
-            import tomllib
+            try:
+        import tomllib
+    except ImportError:  # pragma: no cover - py3.10
+        self.skipTest("tomllib requires Python 3.11+")
             data = tomllib.loads(text)
             data_files = data["tool"]["setuptools"]["data-files"]
         except ImportError:  # Python 3.10

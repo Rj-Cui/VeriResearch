@@ -271,7 +271,7 @@ def _resolve_path(value) -> Path:
     return Path(value).expanduser().resolve()
 
 
-def resolve_output_root(local: dict | None = None,
+def _resolve_output_root_raw(local: dict | None = None,
                         cli_root: str | Path | None = None) -> tuple[Path, str]:
     """Return ``(output_root, source)`` without ever writing to disk.
 
@@ -425,3 +425,9 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def resolve_output_root() -> tuple[Path, str]:
+    """Canonical output root: Windows short (RUNNER~1) paths are expanded."""
+    path, source = _resolve_output_root_raw()
+    return path.resolve(), source

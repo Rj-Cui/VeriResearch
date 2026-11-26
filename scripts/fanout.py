@@ -114,6 +114,16 @@ def _resolve_output(run_dir: Path, output: str) -> Path:
     return path
 
 
+def _relative_output(path: Path, run_dir: Path) -> Path:
+    """Relative path that survives Windows 8.3 short names (RUNNER~1 vs runneradmin)."""
+    try:
+        return path.relative_to(run_dir)
+    except ValueError:
+        canonical = Path(os.path.realpath(str(path)))
+        root = Path(os.path.realpath(str(run_dir)))
+        return canonical.relative_to(root)
+
+
 def run_task(task: dict[str, Any], run_dir: Path, default_command: str | None,
              timeout: int = 120, retries: int = 1) -> dict[str, Any]:
     command_text = task.get("agent_command") or default_command
@@ -155,7 +165,7 @@ def run_task(task: dict[str, Any], run_dir: Path, default_command: str | None,
             return {
                 "task_id": task["id"],
                 "status": "completed",
-                "output": output_path.relative_to(run_dir).as_posix(),
+                "output": _relative_output(output_path, run_dir).as_posix(),
                 "hash": util.sha256_text(text),
                 "attempts": attempts,
                 "duration_ms": int((time.time() - started) * 1000),

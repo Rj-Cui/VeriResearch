@@ -33,9 +33,6 @@ ignore = ["E501"]
 vr = "scripts.cli:main"
 veriresearch = "scripts.cli:main"
 
-[tool.setuptools]
-packages = ["scripts"]
-
 # Data shipped next to the package (a non-editable install must keep working):
 # config/default.json is the loader's first choice and schemas/ documents the
 # ledger formats.  scripts/config.py also embeds DEFAULT_CONFIG as a fallback,

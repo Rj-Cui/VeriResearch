@@ -357,7 +357,7 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch 
 ## 工程与 CI
 
 - 核心零第三方依赖（只用标准库）；`scrapling`（抓取后端）与 `pypdf`（PDF）都是可选。
-- 单元测试：`python -m unittest discover -s tests`（680 条，不联网）。
+- 单元测试：`python -m unittest discover -s tests`（688 条，不联网）。
 - 基准门禁：`python scripts/bench.py`（recall / false alarm 低于阈值即非零退出）。
 - CI：`.github/workflows/ci.yml` 在 Ubuntu + Windows × Python 3.10–3.13 上跑测试与基准，
   并验证基准可复现（跑两次结果必须一致）。

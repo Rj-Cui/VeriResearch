@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import glossary  # noqa: E402
 import util  # noqa: E402
 import workspace  # noqa: E402
 from claims import load_claims, write_claims  # noqa: E402
@@ -50,6 +52,15 @@ MIN_QUOTE_CONTEXT_CHARS = 6   # quote non-numeric chars (CJK+Latin) needed for a
 
 # Year/month/day tokens are dates, not measurement units (see _date_like_claim).
 _DATE_UNITS = frozenset({"年", "月", "日", "号"})
+
+# Cross-language statements (Chinese claim + English quote) have no number to
+# anchor on, so the only deterministic semantic check left is polarity: a claim
+# that asserts X must not be "supported" by a sentence that denies X.
+_CN_NEGATION_RE = re.compile(r"(?:不|未|没|无|非|禁止|停止|无法|没有)")
+_EN_NEGATION_RE = re.compile(
+    r"(?i)\b(?:not|never|no longer|without|cannot|can't|isn't|aren't|wasn't|"
+    r"weren't|doesn't|don't|didn't|fails? to|unable to)\b"
+)
 
 
 def _cannot_audit(message: str) -> None:
@@ -489,6 +500,44 @@ def _stage_short_quote(result: dict[str, Any], notes: list[str]) -> dict[str, An
     return None
 
 
+def _stage_cross_language(result: dict[str, Any],
+                          notes: list[str]) -> dict[str, Any] | None:
+    """Contradict a cross-language *statement* on a glossary-backed polarity flip.
+
+    "free-threaded 模式默认启用" (asserts enabled) must not survive a sentence that
+    says "not enabled by default": two glossary terms (默认/enabled) plus opposite
+    polarity is enough to call it contradicted.  Without two term matches this
+    stage abstains (the soft check in ``_stage_issues`` asks for V3 review).
+    """
+    quote = str(result.get("quote") or "")
+    claim_text = str(result.get("text") or "")
+    quote_audit = result.get("audit") or {}
+    if (
+        not quote
+        or str(result.get("quote_origin") or quote_audit.get("quote_origin") or "") != "lexical"
+        or util.numeric_tokens(claim_text)
+        or not util.cjk_char_count(claim_text)
+        or util.cjk_char_count(quote)
+    ):
+        return None
+    terms = glossary.match_terms(claim_text, quote)
+    if len(terms) < 2:
+        return None
+    claim_negated = bool(_CN_NEGATION_RE.search(claim_text))
+    quote_negated = bool(_EN_NEGATION_RE.search(quote))
+    if claim_negated == quote_negated:
+        return None
+    result["verdict"] = "contradicted"
+    result["confidence"] = "high"
+    # Evidence against a claim gets no level, same rule as direction conflicts.
+    result["evidence_level"] = None
+    result["notes"] = "; ".join([
+        "cross-language polarity mismatch "
+        f"(glossary terms: {'/'.join(terms)})"
+    ] + notes)
+    return result
+
+
 def _stage_issues(result: dict[str, Any], notes: list[str],
                   quote: str) -> tuple[list[str], str | None, str | None]:
     """Collect deterministic issues + wording/negation notes (no early exit)."""
@@ -502,6 +551,22 @@ def _stage_issues(result: dict[str, Any], notes: list[str],
         issues.append(
             "quote is about a different entity than the claim "
             f"(subject score {quote_audit.get('quote_subject_score', 0)})"
+        )
+    # Cross-language statements: the deterministic layer can only prove the
+    # *contradicting* case (glossary-backed opposite polarity).  Positive support
+    # needs semantics the glossary does not provide, so it stays
+    # partially_supported and is routed to the V3/host review.
+    if (
+        quote
+        and str(result.get("quote_origin") or quote_audit.get("quote_origin") or "") == "lexical"
+        and not util.numeric_tokens(claim_text)
+        and util.cjk_char_count(claim_text) > 0
+        and util.cjk_char_count(quote) == 0
+    ):
+        terms = glossary.match_terms(claim_text, quote)
+        issues.append(
+            "cross-language statement; needs semantic review "
+            f"(glossary terms: {'/'.join(terms) if terms else 'none'})"
         )
     # Cross-language dates: "2024年10月7日" vs "October 7, 2024".  Compare the
     # extracted date triples instead of requiring the literal Chinese/numeric
@@ -674,6 +739,10 @@ def _verify_claim_impl(claim: dict[str, Any], sources: dict[str, dict[str, Any]]
         return terminal
 
     terminal = _stage_short_quote(result, notes)
+    if terminal is not None:
+        return terminal
+
+    terminal = _stage_cross_language(result, notes)
     if terminal is not None:
         return terminal
 

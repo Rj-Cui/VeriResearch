@@ -37,6 +37,7 @@ import claims as claims_mod  # noqa: E402
 import config as config_mod  # noqa: E402
 import conflicts as conflicts_mod  # noqa: E402
 import fetch as fetch_mod  # noqa: E402
+import glossary  # noqa: E402
 import storage  # noqa: E402
 import util  # noqa: E402
 import verify as verify_mod  # noqa: E402
@@ -930,6 +931,74 @@ def _table_row_mismatch(claim_text: str, snapshot: str, strong: set[str],
     )
 
 
+_LATIN_STATEMENT_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.+-]{4,}")
+
+
+def _lexical_statement_quote(claim_text: str, snapshot: str,
+                             index: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Best sentence for a claim with **no numeric anchor** (lexical match only).
+
+    Cross-language claims ("free-threaded 模式默认启用" vs an English page) have no
+    number to anchor on, so: first locate the sentence that names the claim's
+    Latin subject, then pick -- inside that window -- the sentence with the most
+    glossary-term agreement (that is where "not enabled by default" lives).
+    The verifier still applies the polarity rule; a statement is never called
+    supported without at least two independent glossary terms.
+    """
+    tokens = {
+        token.lower()
+        for token in _LATIN_STATEMENT_TOKEN_RE.findall(str(claim_text or ""))
+    }
+    if not tokens and not glossary.zh_terms(claim_text):
+        return None
+
+    def sentence_text(position: int) -> str:
+        return snapshot[index[position]["start"]:index[position]["end"]]
+
+    subjects: list[int] = []
+    for position in range(len(index)):
+        text = sentence_text(position)
+        if _is_markup_target(text):
+            continue
+        lowered = text.lower()
+        if any(token in lowered for token in tokens):
+            subjects.append(position)
+    window: list[int] = []
+    for position in subjects:
+        for neighbour in range(position - 2, position + 3):
+            if 0 <= neighbour < len(index) and neighbour not in window:
+                window.append(neighbour)
+    if not window:
+        window = list(range(len(index)))
+
+    best: dict[str, Any] | None = None
+    best_score = (0, 0, 0.0)
+    for position in window:
+        text = sentence_text(position)
+        if _is_markup_target(text):
+            continue
+        if len(re.findall(r"[A-Za-z]", text)) < 10:
+            continue
+        stripped = re.sub(r"[0-9０-９]", "", text)
+        stripped = re.sub(r"[^\w\u4e00-\u9fff]+", "", stripped)
+        if len(stripped) < MIN_QUOTE_CONTEXT:
+            continue
+        terms = glossary.term_count(claim_text, text)
+        hits = sum(1 for token in tokens if token.lower() in text.lower())
+        score = (terms, hits, util.text_overlap(claim_text, text))
+        if score > best_score:
+            best_score = score
+            best = {
+                "quote": text,
+                "origin": "lexical",
+                "coverage": 0.0,
+                "reason": "lexical statement match (no numeric anchor)",
+                "subject_score": round(_subject_score(claim_text, text), 4),
+                "subject_mismatch": _subject_conflict(claim_text, text),
+            }
+    return best
+
+
 def locate_quote(claim_text: str, snapshot: str | None,
                  index: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Find the best verbatim quote for a claim inside one snapshot.
@@ -949,6 +1018,9 @@ def locate_quote(claim_text: str, snapshot: str | None,
     anchors = numeric_anchors(claim_text)
     strong, weak = anchors["strong"], anchors["weak"]
     if not strong:
+        lexical = _lexical_statement_quote(claim_text, snapshot, index)
+        if lexical is not None:
+            return lexical
         return {
             "quote": "",
             "origin": "",

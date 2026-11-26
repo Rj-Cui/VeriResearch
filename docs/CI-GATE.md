@@ -100,7 +100,17 @@ vr gate --run "$RUN" --profile compliance --mode host
 宿主必须**读返回值**：`allow_publish=false` 时不得把报告发出，并展示 `blocking` 与证据包命令。
 SKILL.md 已把这一步写成硬规则（不是建议）。
 
-## 7. 已知限制
+## 7. 本地 CI 预检（第一次接真实 Actions 前先跑）
+
+```bash
+vr ci-preflight --json      # 模板结构 + 端到端模拟（基线→增量通过→新问题阻断→host JSON）
+```
+
+不需要远端/凭据；它执行与 workflow 相同的决策路径（audit 产物 → gate → host JSON），
+覆盖：`action.yml` 结构、workflow 关键步骤、profile JSON、证据/账本产物存在性。
+返回 0=READY，1=未就绪，2=无法评估。第一次真实 GitHub Actions 运行前应先 READY。
+
+## 8. 已知限制
 
 - 门禁依赖"先 audit 出 run 目录"；审计本身要联网抓来源（首次），门禁本身完全离线。
 - claim 匹配是文本相似度：大段改写会被当作"新 claim"而拦截（宁可误拦，不可漏放）。

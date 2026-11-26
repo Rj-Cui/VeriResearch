@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.1 (unreleased) — 跨语言定性陈述 + CI 预检
+
+### Added
+- **跨语言定性陈述**：新增 `scripts/glossary.py`（可审计的中→英术语桥）；`locate_quote` 对无数字锚点的
+  statement 做"主语句窗口 + 术语挑选"定位；verify 用 glossary+极性做确定性判定：
+  极性相反（如"默认启用" vs "not enabled by default"）判 `contradicted`，
+  其余一律 `partially_supported`（需 V3 语义复核）——**绝不自动 supported**。
+  基准：recall 9/9、误报 2/26（0.077）、exact 31/35；剩余 2 个误报即"无术语桥接的跨语言陈述"。
+- **`vr ci-preflight`**：本地 CI 预检（模板结构 + 基线/增量/新问题/host JSON 端到端模拟），
+  第一次真实 GitHub Actions 前先 READY；`tests/test_r9_statement.py` 覆盖。
+
 ## v0.3.0 (unreleased) — 发布门禁（CI/宿主）+ 增量基线
 
 把 `vr audit` 从"一个命令"变成"发布流程里的一道闸门"（护城河 #3 的可执行部分）。

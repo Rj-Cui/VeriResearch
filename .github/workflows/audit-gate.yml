@@ -1,0 +1,50 @@
+name: audit-gate
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests
+
+      - name: Audit an offline fixture (no network)
+        run: |
+          RUN=$(python scripts/ci_case_run.py --case bench/real/cases/py313-03 --out runs/ci | tail -1)
+          echo "RUN=$RUN" >> "$GITHUB_ENV"
+          vr gate --run "$RUN" --write-baseline runs/ci/baseline.json --mode warn
+
+      - name: Gate (incremental, must pass on unchanged fixture)
+        uses: ./.github/actions/audit-gate
+        with:
+          run-dir: ${{ env.RUN }}
+          profile: research
+          baseline: runs/ci/baseline.json
+
+      - name: Benchmarks
+        run: |
+          vr bench
+          vr bench-real --cases-dir bench/real/cases --labels gold
+
+      - name: Upload evidence pack
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-pack
+          path: runs/ci/**
+          retention-days: 14

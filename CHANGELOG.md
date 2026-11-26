@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.2.9 (unreleased) — 真实报告基准短板修复（期间/表格/日期/引文质量）
+
+依据 `bench/real` dev split 首跑暴露的 4 个问题；改后 **unsafe_recall 9/9、误报 2/26、period 类 3/3**。
+
+### Fixed
+- **版本表行归属**：`3.13 的 bugfix 到 2030-10`（2030-10 属于 3.14 行）不再判 supported——
+  表格按分支记录块校验数字归属（`audit._table_row_mismatch`）。
+- **跨语言日期**：`2024年10月7日` / `2024-10-07` / `October 7, 2024` / `Oct. 7, 2024` 归一后比较
+  （`util.extract_dates` / `date_matches`）；月份缩写 `Oct.` 不再被当作句末（否则引文丢月份）。
+- **引文质量**：Markdown/HTML 链接与图片目标（如 `[](/img/.../top.jpg)`）不再能作为支撑引文。
+- **版本号**：`Python 3.13` 的版本引用不再算作"缺失数字"，避免日期/特性句被误降级。
+
+### Tests
+- 663 条测试全绿（skipped=1）；新增 `tests/test_r7_period.py` 8 条回归。
+
 ## v0.2.8 (unreleased) — 真实报告基准 dev split + 3 个误报修复
 
 ### Added

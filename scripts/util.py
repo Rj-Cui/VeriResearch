@@ -305,6 +305,107 @@ def missing_numbers(claim_text: Any, quote: Any) -> list[str]:
     return sorted(missing)
 
 
+# ---------------------------------------------------------------------------
+# Dates: normalise 2024年10月7日 / 2024-10-07 / October 7, 2024 / Oct. 7, 2024
+# ---------------------------------------------------------------------------
+_EN_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+    "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
+    "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+_MONTH_ALT = "|".join(sorted(_EN_MONTHS, key=len, reverse=True))
+_ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)")
+_CN_DATE_RE = re.compile(
+    r"(?<!\d)(\d{4})\s*年\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?"
+)
+_CN_YEAR_RE = re.compile(r"(?<!\d)(\d{4})\s*年(?!\s*\d{1,2}\s*月)")
+_EN_MONTH_FIRST_RE = re.compile(
+    rf"(?i)\b({_MONTH_ALT})[a-z]*\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s*(\d{{4}})\b"
+)
+_EN_DAY_FIRST_RE = re.compile(
+    rf"(?i)\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_ALT})[a-z]*\.?\s+(\d{{4}})\b"
+)
+
+
+def extract_dates(text: Any) -> list[tuple[int, int | None, int | None]]:
+    """Return ``(year, month, day)`` triples found in text (month/day optional).
+
+    Handles Chinese (``2024年10月7日`` / ``2024年``), ISO (``2024-10-07``) and
+    English (``October 7, 2024`` / ``Oct. 7, 2024`` / ``7 Oct 2024``) forms so a
+    cross-language claim/quote pair can be compared deterministically.
+    """
+    raw = str(text or "")
+    found: set[tuple[int, int | None, int | None]] = set()
+    for match in _ISO_DATE_RE.finditer(raw):
+        found.add((int(match.group(1)), int(match.group(2)), int(match.group(3))))
+    for match in _CN_DATE_RE.finditer(raw):
+        month = int(match.group(2))
+        day = int(match.group(3)) if match.group(3) else None
+        found.add((int(match.group(1)), month, day))
+    for match in _CN_YEAR_RE.finditer(raw):
+        found.add((int(match.group(1)), None, None))
+    for match in _EN_MONTH_FIRST_RE.finditer(raw):
+        found.add((int(match.group(3)), _EN_MONTHS[match.group(1).lower()],
+                   int(match.group(2))))
+    for match in _EN_DAY_FIRST_RE.finditer(raw):
+        found.add((int(match.group(3)), _EN_MONTHS[match.group(2).lower()],
+                   int(match.group(1))))
+    return sorted(found, key=lambda item: (item[0], item[1] or 0, item[2] or 0))
+
+
+_VERSION_REF_RE = re.compile(
+    r"(?i)(?:python|pep|版本|version|释出|发布版)\s*[=:]?\s*v?(\d+\.\d+)"
+)
+
+
+def version_references(text: Any) -> set[str]:
+    """Canonical version numbers a text refers to (``Python 3.13``, ``PEP 745``).
+
+    A version token identifies *which product/row* a sentence talks about; it is
+    not a measurement the quote must repeat.  Counting it as a missing number
+    downgraded correct date/feature claims whose quote simply did not repeat the
+    version string.
+    """
+    values: set[str] = set()
+    for match in _VERSION_REF_RE.finditer(str(text or "")):
+        canonical = canonical_number(match.group(1))
+        if canonical:
+            values.add(canonical)
+    return values
+
+
+def date_matches(claim_dates: list[tuple[int, int | None, int | None]],
+                 quote_dates: list[tuple[int, int | None, int | None]]) -> bool:
+    """True when some claim date is compatible with some quote date.
+
+    A missing month/day on either side is a wildcard (``2024年`` matches a full
+    ``2024-10-07``), but a present component must be equal on both sides.
+    """
+    for claim_year, claim_month, claim_day in claim_dates:
+        for quote_year, quote_month, quote_day in quote_dates:
+            if claim_year != quote_year:
+                continue
+            if claim_month is not None and quote_month is not None and claim_month != quote_month:
+                continue
+            if claim_day is not None and quote_day is not None and claim_day != quote_day:
+                continue
+            return True
+    return False
+
+
+def date_components(dates: list[tuple[int, int | None, int | None]]) -> set[int]:
+    """Flat set of year/month/day numbers mentioned by these dates."""
+    values: set[int] = set()
+    for year, month, day in dates:
+        values.add(year)
+        if month is not None:
+            values.add(month)
+        if day is not None:
+            values.add(day)
+    return values
+
+
 _CN_DIGITS = {
     "零": 0, "〇": 0, "一": 1, "壹": 1, "二": 2, "两": 2, "贰": 2, "三": 3, "叁": 3,
     "四": 4, "肆": 4, "五": 5, "伍": 5, "六": 6, "陆": 6, "七": 7, "柒": 7,

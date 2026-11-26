@@ -28,6 +28,7 @@ import json
 import os
 import re
 import sys
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -73,6 +74,11 @@ CLOSERS = "”’」』】〉\"'）)"
 EN_ABBREVIATIONS = (
     "U.S.", "Inc.", "Ltd.", "Co.", "No.", "Fig.", "e.g.", "i.e.", "etc.",
     "Mr.", "Ms.", "Dr.", "St.",
+    # Month abbreviations end with a dot that is not a sentence boundary:
+    # without this "Release date: Oct. 7, 2024" split before the month, so the
+    # localized quote lost the month and a cross-language date claim failed.
+    "Jan.", "Feb.", "Mar.", "Apr.", "Jun.", "Jul.", "Aug.", "Sep.", "Sept.",
+    "Oct.", "Nov.", "Dec.",
 )
 _EN_ABBREVIATIONS_LOWER = tuple(abbreviation.lower() for abbreviation in EN_ABBREVIATIONS)
 # A "." followed by one of these continues the current token: numbers in ids
@@ -205,6 +211,21 @@ def _dot_inside_web_token(text: str, index: int) -> bool:
         return True
     host = core.split("/", 1)[0]
     return bool(EN_WEB_TOKEN_RE.fullmatch(host)) and "." in host
+
+
+# Markdown/HTML link and image *targets* are not prose: an image path such as
+# ``[](/img/MAIN/2018/04/118229/img/top.jpg)`` passed the "has enough context
+# characters" test (jpg/img letters) and was once returned as the supporting
+# quote for a "约 4 万部作品" claim.  Never use such a slice as evidence.
+_MARKUP_TARGET_RE = re.compile(
+    r"\]\(|https?://|!\[|!\[[^\]]*\]\(|"
+    r"\b[A-Za-z0-9_.-]+\.(?:jpg|jpeg|png|gif|webp|svg|ico|bmp)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_markup_target(text: str) -> bool:
+    return bool(_MARKUP_TARGET_RE.search(text))
 
 
 def _is_english_terminal_dot(text: str, index: int) -> bool:
@@ -809,6 +830,106 @@ def _subject_conflict(claim_text: str, quote_text: str) -> bool:
     return all(len(token) <= 2 for token in claim_tokens)
 
 
+_VERSION_CELL_RE = re.compile(r"^\s*v?(\d+\.\d+)\s*$")
+
+
+def _table_version_rows(snapshot: str) -> list[tuple[str, int, int]]:
+    """Version-table rows as ``(version, start_line, end_line)`` blocks.
+
+    The Python "Status of versions" page extracts as one cell per line, with the
+    branch cell (``3.13``) starting each record; the record runs until the next
+    branch cell.  Only table-like pages (>= 3 branch cells) are considered.
+    """
+    lines = snapshot.splitlines()
+    rows: list[tuple[str, int, int]] = []
+    current: tuple[str, int] | None = None
+    for line_number, line in enumerate(lines):
+        match = _VERSION_CELL_RE.match(line)
+        if not match:
+            continue
+        if current is not None:
+            rows.append((current[0], current[1], line_number))
+        current = (match.group(1), line_number)
+    if current is not None:
+        rows.append((current[0], current[1], len(lines)))
+    return rows if len(rows) >= 3 else []
+
+
+def _plain_number(value: str) -> str:
+    """Canonical engine form (``1E+1``) back to plain digits (``10``)."""
+    try:
+        return format(Decimal(value), "f")
+    except (InvalidOperation, ValueError):
+        return str(value)
+
+
+def _table_row_mismatch(claim_text: str, snapshot: str, strong: set[str],
+                        quote: str) -> str | None:
+    """Reason string when the quote's number belongs to another table row.
+
+    ``3.13 的 bug 修复支持到 2030-10`` used to be *supported*: 2030-10 is real
+    text in the page, but it is the EOL of **3.14**, and the localized quote
+    spanned the row boundary.  For version tables the anchor number must live in
+    the record of the version the claim talks about.
+    """
+    if not strong or not quote:
+        return None
+    rows = _table_version_rows(snapshot)
+    if not rows:
+        return None
+    known = {token for token, _start, _end in rows}
+    claim_versions = {
+        token
+        for token in re.findall(r"(?<![\d.])(\d+\.\d+)(?![\d.])", claim_text)
+        if token in known
+    }
+    if not claim_versions:
+        return None
+    start = snapshot.find(quote)
+    if start < 0:
+        return None
+    start_line = snapshot.count("\n", 0, start)
+    # The row key is the claim's *non-version* number/period ("2030-10"), not the
+    # version token itself: 3.13 is merely the subject of the sentence, while
+    # 2030 must belong to the 3.13 record.
+    anchor_values: list[str] = []
+    for token in util.numeric_tokens(claim_text):
+        canonical = util.canonical_number(token)
+        if not canonical or canonical in known:
+            continue
+        plain = _plain_number(canonical).replace(",", "")
+        if plain not in anchor_values:
+            anchor_values.append(plain)
+    for value in strong:
+        plain = _plain_number(value).replace(",", "")
+        if plain and plain not in known and plain not in anchor_values:
+            anchor_values.append(plain)
+    anchor_values.sort(key=len, reverse=True)
+    anchor_patterns = [
+        re.compile(r"(?<![\d.])" + re.escape(value) + r"(?![\d.])")
+        for value in anchor_values
+        if re.search(r"\d", value)
+    ]
+    if not anchor_patterns:
+        return None
+    anchor_line = None
+    for offset, line in enumerate(quote.splitlines() or [quote]):
+        if any(pattern.search(line.replace(",", "")) for pattern in anchor_patterns):
+            anchor_line = start_line + offset
+            break
+    if anchor_line is None:
+        return None
+    owner = next(
+        (token for token, first, last in rows if first <= anchor_line < last), None
+    )
+    if owner is None or owner in claim_versions:
+        return None
+    return (
+        f"number belongs to table row {owner}; claim is about "
+        f"{', '.join(sorted(claim_versions))}"
+    )
+
+
 def locate_quote(claim_text: str, snapshot: str | None,
                  index: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Find the best verbatim quote for a claim inside one snapshot.
@@ -858,6 +979,8 @@ def locate_quote(claim_text: str, snapshot: str | None,
     def consider(start: int, end: int, origin: str) -> None:
         nonlocal best_effort, best_partial
         text = snapshot[start:end]
+        if _is_markup_target(text):
+            return  # link/image targets are not prose evidence
         numbers = {
             util.canonical_number(token) for token in util.numeric_tokens(text)
         }
@@ -904,7 +1027,7 @@ def locate_quote(claim_text: str, snapshot: str | None,
                 text = snapshot[entry["start"]:entry["end"]]
                 # A near match must still look like a sentence: image URLs and
                 # date paths contain numbers (0510) that are not evidence.
-                if not _prose_like(text, claim_text):
+                if _is_markup_target(text) or not _prose_like(text, claim_text):
                     continue
                 for number in entry["numbers"]:
                     try:
@@ -944,6 +1067,15 @@ def locate_quote(claim_text: str, snapshot: str | None,
             )
         )
         coverage, _length, _origin_rank, text, origin, _overlap = candidates[0]
+        mismatch = _table_row_mismatch(claim_text, snapshot, strong, text)
+        if mismatch is not None:
+            return {
+                "quote": "",
+                "origin": "",
+                "coverage": round(coverage, 4),
+                "reason": mismatch,
+                "best_effort": best_effort[:MAX_QUOTE_CHARS],
+            }
         subject = _subject_score(claim_text, text)
         return {
             "quote": text,

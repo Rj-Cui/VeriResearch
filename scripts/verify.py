@@ -48,6 +48,9 @@ MIN_TEXT_OVERLAP = 0.45       # below this share of claim content chars => suspe
 SHORT_CLAIM_MIN_OVERLAP = 0.8  # short claims are compared strictly: no free pass
 MIN_QUOTE_CONTEXT_CHARS = 6   # quote non-numeric chars (CJK+Latin) needed for a numeric claim
 
+# Year/month/day tokens are dates, not measurement units (see _date_like_claim).
+_DATE_UNITS = frozenset({"年", "月", "日", "号"})
+
 
 def _cannot_audit(message: str) -> None:
     """Report an un-auditable run and exit with the CLI's "cannot audit" rc=2.
@@ -500,7 +503,26 @@ def _stage_issues(result: dict[str, Any], notes: list[str],
             "quote is about a different entity than the claim "
             f"(subject score {quote_audit.get('quote_subject_score', 0)})"
         )
-    if not util.value_in_text(result.get("value"), quote):
+    # Cross-language dates: "2024年10月7日" vs "October 7, 2024".  Compare the
+    # extracted date triples instead of requiring the literal Chinese/numeric
+    # form in the quote; this also excuses the year/month/day digits from the
+    # per-number checks below (they are one value, not three independent ones).
+    claim_dates = util.extract_dates(claim_text)
+    date_ok = bool(claim_dates) and util.date_matches(
+        claim_dates, util.extract_dates(quote)
+    )
+    claim_date_parts = util.date_components(claim_dates) if date_ok else set()
+
+    def _is_date_part(value: Any) -> bool:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return False
+        return number in claim_date_parts
+
+    if not util.value_in_text(result.get("value"), quote) and not _is_date_part(
+        result.get("value")
+    ):
         issues.append("value not in quote")
     # A period inherited from the surrounding report text (``period_inherited``)
     # was never stated by the claim itself; demanding it inside the quote turned
@@ -509,7 +531,11 @@ def _stage_issues(result: dict[str, Any], notes: list[str],
     # quote; an explicit period still catches "2023 年" claims quoted from a
     # 2024 sentence.
     inherited_period = bool((result.get("audit") or {}).get("period_inherited"))
-    if not inherited_period and not _period_present(result.get("period"), quote):
+    if (
+        not inherited_period
+        and not date_ok
+        and not _period_present(result.get("period"), quote)
+    ):
         issues.append("period not in quote")
     unit = str(result.get("unit") or "").strip()
     # The quote may write the unit in Chinese (百分之三十) or with a symbol (30%).
@@ -517,9 +543,16 @@ def _stage_issues(result: dict[str, Any], notes: list[str],
         # A year/month token is a date, not a measurement unit: "计划到 2029-10"
         # extracts value=2029 + unit=年, and the English table writes "2029-10",
         # so requiring the character 年 inside the quote was a false negative.
-        if not _date_like_claim(result):
+        if not _date_like_claim(result) and not (date_ok and unit in _DATE_UNITS):
             issues.append("unit not in quote")
     missing = util.missing_numbers(result.get("text"), quote)
+    if date_ok:
+        missing = [value for value in missing if not _is_date_part(value)]
+    if missing:
+        # A version reference (Python 3.13 / PEP 745) says *which* thing the
+        # claim is about; the supporting quote does not have to repeat it.
+        version_refs = util.version_references(claim_text)
+        missing = [value for value in missing if value not in version_refs]
     if missing:
         issues.append("claim numbers not in quote: " + ", ".join(missing))
     scope = str(result.get("scope") or "").strip()

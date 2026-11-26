@@ -1,7 +1,7 @@
 ---
 name: veriresearch
 description: Audit an existing report or article for citation problems and produce a per-claim evidence pack (source snapshots, verdicts, cross-source conflict list). 中文：核查报告事实、逐条引用核查、找编造数字/错误引用/口径冲突、生成可复验证据包。也可用于从零做一份带证据的调研。
-version: 0.2.8
+version: 0.2.9
 license: MIT
 ---
 

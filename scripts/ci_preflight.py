@@ -76,13 +76,21 @@ def _run(args: list[str]) -> tuple[int, str]:
 def simulate_gate(root: Path) -> dict[str, Any]:
     """Exercise baseline -> incremental pass -> new-problem block -> host JSON."""
     run_source = root / "runs" / "20261124-223126-audit-bad-report"
-    if not run_source.is_dir():
-        return {"ok": False, "error": f"demo run missing: {run_source}"}
+    case_dir = root / "bench" / "real" / "cases" / "py313-03"
     with tempfile.TemporaryDirectory(prefix="vr-preflight-") as tmp:
         work = Path(tmp)
-        run = work / "run"
-        import shutil
-        shutil.copytree(run_source, run)
+        if run_source.is_dir():
+            run = work / "run"
+            import shutil
+            shutil.copytree(run_source, run)
+        else:
+            # CI has no runs/ (gitignored): build a run from the frozen bench case.
+            import bench_real
+            import config as config_mod
+            import util as util_mod
+            case = bench_real.load_case(case_dir)
+            bench_real.run_case(case, config_mod.load_defaults(), workdir=work / "fixture")
+            run = (work / "fixture") / util_mod.slugify(str(case.get("case_id")))
         baseline = work / "baseline.json"
         gate = root / "scripts" / "gate.py"
         code, out = _run([str(gate), "--run", str(run), "--write-baseline", str(baseline),

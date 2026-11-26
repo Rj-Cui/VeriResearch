@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.3.0 (unreleased) — 发布门禁（CI/宿主）+ 增量基线
+
+把 `vr audit` 从"一个命令"变成"发布流程里的一道闸门"（护城河 #3 的可执行部分）。
+
+### Added
+- **`vr gate`**：profiles（`research` / `due-diligence` / `compliance`）、绝对阈值
+  （冲突/未引用/未证实比例/证据级）、**增量基线**（只拦新增问题与回归，历史遗留只告警）、
+  `--write-baseline`、`--strict`、三种模式（block / warn / host 一行 JSON）、
+  `--json` 与 `--markdown` 输出；数据缺失一律 rc=2，不静默放行。
+- **CI 模板**：`.github/actions/audit-gate/action.yml`、`examples/ci/audit-gate.yml`（含证据包 artifact
+  与基线更新策略）、`.pre-commit-hooks.yaml`。
+- **文档**：`docs/CI-GATE.md`（阈值、基线策略、宿主门禁、限制）；`config/gates/*.json` 三套口径并随包分发。
+- **SKILL.md**：发布前必须过 gate 的硬规则（读 `allow_publish`，false 不得交付）。
+
+### Tests
+- 680 条测试全绿（skipped=1）；新增 `tests/test_gate.py` 17 条（绝对/增量/strict/warn/host/markdown/rc2）。
+
 ## v0.2.9 (unreleased) — 真实报告基准短板修复（期间/表格/日期/引文质量）
 
 依据 `bench/real` dev split 首跑暴露的 4 个问题；改后 **unsafe_recall 9/9、误报 2/26、period 类 3/3**。

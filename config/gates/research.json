@@ -1,0 +1,9 @@
+{
+  "mode": "block",
+  "block_on_conflict": true,
+  "require_cited": true,
+  "min_evidence_level": "V2",
+  "max_unsafe_ratio": 0.30,
+  "max_uncited": 0,
+  "description": "研究报告默认门禁：允许少量未证实项，但跨源冲突、未引用、V1 支撑都要拦。"
+}

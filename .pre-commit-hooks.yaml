@@ -1,0 +1,11 @@
+# pre-commit hook definitions for this repository.
+# Usage: see docs/CI-GATE.md §5.  The gate needs an audited run directory:
+#   vr audit --report reports/current.md --root runs --llm none
+#   export VR_RUN_DIR=$(ls -dt runs/*/ | head -1)
+- id: veriresearch-gate
+  name: VeriResearch release gate (warn mode)
+  description: Warn when an audited report introduces new unverified claims.
+  entry: bash -c 'vr gate --run "${VR_RUN_DIR:?set VR_RUN_DIR to an audited run directory}" --mode warn'
+  language: system
+  pass_filenames: false
+  require_serial: true

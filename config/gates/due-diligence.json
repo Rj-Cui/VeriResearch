@@ -1,0 +1,9 @@
+{
+  "mode": "block",
+  "block_on_conflict": true,
+  "require_cited": true,
+  "min_evidence_level": "V2",
+  "max_unsafe_ratio": 0.15,
+  "max_uncited": 0,
+  "description": "投资/尽调口径：未证实比例压到 15% 以内，其余同研究口径。"
+}

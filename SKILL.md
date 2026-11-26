@@ -1,7 +1,7 @@
 ---
 name: veriresearch
 description: Audit an existing report or article for citation problems and produce a per-claim evidence pack (source snapshots, verdicts, cross-source conflict list). 中文：核查报告事实、逐条引用核查、找编造数字/错误引用/口径冲突、生成可复验证据包。也可用于从零做一份带证据的调研。
-version: 0.2.9
+version: 0.3.0
 license: MIT
 ---
 
@@ -196,6 +196,19 @@ runs/<run-id>/
 - Never fetch at scale with an agent when a deterministic tool is available.
 - Never load the whole knowledge base into the prompt; retrieve relevant excerpts only.
 - Never install an agent/plugin/project without user approval and a manifest.
+
+## Release gate (hard requirement)
+
+Never publish/hand over a report without a passing gate:
+
+```bash
+vr gate --run <run> --profile research --mode host
+# {"allow_publish": true|false, "blocking": [...], "evidence_hint": "..."}
+```
+
+- `allow_publish=false` → do **not** deliver the report; show `blocking` and the fix path.
+- In CI use `--baseline` (incremental): only NEW/worsened claims block; legacy issues warn.
+- `warn` mode is for observation only, never for a final release decision.
 
 ## Evidence pack (delivery)
 

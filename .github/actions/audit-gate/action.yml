@@ -1,0 +1,56 @@
+name: VeriResearch audit gate
+description: >-
+  Block a change when a report introduces NEW unverified/contradicted claims or
+  regression vs a committed baseline.  Runs fully offline on a produced run dir.
+author: veriresearch
+
+inputs:
+  run-dir:
+    description: Directory of the audited run (contains claims/ and outputs/audit.json)
+    required: true
+  profile:
+    description: Gate profile (research | due-diligence | compliance)
+    required: false
+    default: research
+  baseline:
+    description: Baseline JSON (or previous run dir) for incremental mode; empty = absolute gate
+    required: false
+    default: ""
+  strict:
+    description: "Enforce absolute thresholds even when a baseline is used (true/false)"
+    required: false
+    default: "false"
+
+outputs:
+  allow-publish:
+    description: "'true' when the gate allows publishing"
+    value: ${{ steps.gate.outputs.allow }}
+  blocking:
+    description: JSON array of blocking reasons
+    value: ${{ steps.gate.outputs.blocking }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate gate
+      id: gate
+      shell: bash
+      run: |
+        set -euo pipefail
+        args=(--run "${{ inputs.run-dir }}" --profile "${{ inputs.profile }}" --json)
+        if [ -n "${{ inputs.baseline }}" ]; then
+          args+=(--baseline "${{ inputs.baseline }}")
+        fi
+        if [ "${{ inputs.strict }}" = "true" ]; then
+          args+=(--strict)
+        fi
+        set +e
+        python scripts/gate.py "${args[@]}" > gate-result.json
+        status=$?
+        set -e
+        echo "allow=$([ "$status" -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+        echo "blocking=$(python -c 'import json;print(json.dumps(json.load(open("gate-result.json")).get("blocking",[]),ensure_ascii=False))')" >> "$GITHUB_OUTPUT"
+        if [ -f gate-result.json ]; then
+          python -c 'import json,sys;d=json.load(open("gate-result.json"));print("### VeriResearch gate\n\n" + ("✅ may publish" if d.get("ok") else "❌ blocked") + "\n\n" + "\n".join("- "+x for x in d.get("blocking",[])))' >> "$GITHUB_STEP_SUMMARY" || true
+        fi
+        exit "$status"

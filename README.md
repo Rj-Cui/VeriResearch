@@ -161,6 +161,20 @@ vr bench-real --cases-dir bench/real/cases --labels gold --json   # 机器可读
   期间类 1/3、无数值陈述误报 2/6 —— **这是 dev split，不能当公开准确率**。
 - 规范/限制/已知缺口：[`bench/real/spec.md`](bench/real/spec.md)｜结果与复现：[`bench/real/RESULTS.md`](bench/real/RESULTS.md)。
 
+### 发布门禁（`vr gate`，CI/宿主）
+
+```bash
+vr gate --run <run> --profile research                       # 绝对阈值
+vr gate --run <run> --baseline .github/audit-baseline.json   # 增量：只拦新增/变差
+vr gate --run <run> --mode host                              # 宿主用：一行 JSON
+```
+
+- 退出码：0 可发布 / 1 阻止 / 2 无法评估（数据缺失不会静默放行）。
+- profile：`research`（未证实 ≤30%）、`due-diligence`（≤15%）、`compliance`（=0，冲突/未引用/V1 都拦）。
+- **增量基线**是能进 CI 的关键：历史遗留问题只告警，PR 只对"新增问题/回归"红灯。
+- 模板：[`docs/CI-GATE.md`](docs/CI-GATE.md) · [`examples/ci/audit-gate.yml`](examples/ci/audit-gate.yml)
+  · [`.github/actions/audit-gate/action.yml`](.github/actions/audit-gate/action.yml) · [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml)。
+
 ### 证据包：导出 / 离线验包 / 包外锚
 
 ```bash
@@ -343,7 +357,7 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch 
 ## 工程与 CI
 
 - 核心零第三方依赖（只用标准库）；`scrapling`（抓取后端）与 `pypdf`（PDF）都是可选。
-- 单元测试：`python -m unittest discover -s tests`（663 条，不联网）。
+- 单元测试：`python -m unittest discover -s tests`（680 条，不联网）。
 - 基准门禁：`python scripts/bench.py`（recall / false alarm 低于阈值即非零退出）。
 - CI：`.github/workflows/ci.yml` 在 Ubuntu + Windows × Python 3.10–3.13 上跑测试与基准，
   并验证基准可复现（跑两次结果必须一致）。

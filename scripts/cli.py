@@ -44,6 +44,7 @@ _MODULE_COMMANDS = {
     "verify-host": ("llm_verify", "Host-agent V3: write a verification pack or merge verdicts."),
     "checks": ("checks", "Deterministic checks for a file."),
     "evidence": ("evidence", "Evidence pack: root / export / verify / anchor."),
+    "gate": ("gate", "Release gate: profiles + incremental baseline (CI/host)."),
 }
 
 def _project_version() -> str:
@@ -93,6 +94,7 @@ def _usage() -> str:
         "  vr evidence export --run <run-dir> --out pack.zip",
         "  vr evidence verify pack.zip --expect-root sha256:<hex>",
         "  vr bench-real --cases-dir bench/real/cases --labels gold",
+    "  vr gate --run <run-dir> --profile research --baseline gate-baseline.json",
         "",
         "兼容旧用法: python scripts/run.py ...  (宿主副本内同样可用)",
     ])

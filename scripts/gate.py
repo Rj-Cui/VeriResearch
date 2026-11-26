@@ -25,6 +25,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
+import ui
 import util
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -406,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         result = evaluate(run, profile, args.profile, baseline, strict=args.strict)
     except SystemExit as exc:
         # Missing/corrupt inputs are "cannot evaluate" (rc 2), never a silent pass.
-        print(f"[gate] cannot evaluate: {exc}", file=sys.stderr)
+        ui.error(f"[gate] cannot evaluate: {exc}")
         return 2
     except (OSError, ValueError) as exc:
         print(f"[gate] cannot evaluate: {exc}", file=sys.stderr)
@@ -416,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         baseline_path = Path(args.write_baseline)
         baseline_path.parent.mkdir(parents=True, exist_ok=True)
         util.write_json(baseline_path, build_baseline(run, args.profile))
-        print(f"[gate] baseline written: {baseline_path}", file=sys.stderr)
+        ui.warn(f"[gate] baseline written: {baseline_path}")
 
     mode = result["mode"]
     allow = bool(result["ok"]) or mode == "warn"
@@ -429,9 +430,9 @@ def main(argv: list[str] | None = None) -> int:
             "stats": result["stats"],
             "evidence_hint": f"vr evidence export --run {run['run_id']} --out pack.zip",
         }
-        print(json.dumps(payload, ensure_ascii=False))
+        ui.data(payload)
     elif args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        ui.data(result, indent=2)
     elif args.markdown:
         print(render_markdown(result), end="")
     else:

@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.2 (unreleased) — 输出层收口（Phase A）+ 契约守护
+
+### Added
+- `scripts/ui.py`：结果/机器 JSON/诊断三条通道（`VR_QUIET` / `VR_VERBOSE`），`log_event` 可选 NDJSON 日志。
+- `docs/OUTPUT-CONTRACT.md`：`--json` stdout 纯净、退出码、字节不变承诺、宿主建议。
+- `tests/test_ui_contract.py`：通道行为 + 机器命令 stdout 纯净度守护（bench/gate/ci-preflight 等）。
+
+### Changed
+- `gate.py` / `ci_preflight.py` 的 JSON 与错误输出改走 `ui`（字节一致）。
+- 旧模块 180 处 `print` 的分批迁移开始，未迁移部分由守护测试兜底（Phase B 继续）。
+
 ## v0.3.1 (unreleased) — 跨语言定性陈述 + CI 预检
 
 ### Added

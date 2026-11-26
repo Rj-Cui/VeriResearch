@@ -14,6 +14,8 @@ import json
 import subprocess
 import sys
 import tempfile
+
+import ui
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         report["simulation"] = simulate_gate(ROOT)
     ok = report["artifacts"]["ok"] and (args.skip_simulation or report["simulation"].get("ok"))
     if args.json:
-        print(json.dumps({**report, "ok": ok}, ensure_ascii=False, indent=1))
+        ui.data({**report, "ok": ok}, indent=1)
     else:
         print(f"[ci-preflight] artifacts: {'OK' if report['artifacts']['ok'] else 'FAIL'}")
         for failure in report["artifacts"]["failures"]:

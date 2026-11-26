@@ -44,7 +44,7 @@ import util  # noqa: E402
 
 PACK_ROOT_SCHEMA = "veriresearch.pack-root.v1"
 PACK_SCHEMA = "veriresearch.evidence-pack.v1"
-CREATED_BY = "veriresearch 0.2.7"
+CREATED_BY = "veriresearch 0.2.8"
 PACK_ENTRY = "PACK.json"
 
 # Deterministic zip metadata: the DOS epoch (1980-01-01) is the oldest value a

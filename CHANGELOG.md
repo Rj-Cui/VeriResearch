@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.2.8 (unreleased) — 真实报告基准 dev split + 3 个误报修复
+
+### Added
+- **真实报告基准（`vr bench-real`）**：`bench/real/` 数据集（6 份报告 / 35 条标注 / 2 个域，
+  来源为真实网页快照，含 sha256 provenance）、双人独立标注（一致率 0.914，Cohen's κ=0.797）、
+  评分器（unsafe_recall / false_alarm_rate / exact / per-class / category_metrics / conflict_case_accuracy /
+  confusion matrix / disagreements）、`bench/real/spec.md` 与 `RESULTS.md`。
+  首跑：unsafe_recall 7/9、false_alarm 4/26、冲突 6/6、数字类 3/3 检出。
+- `tests/test_bench_real.py`、`tests/test_r6_bench_fixes.py`、`tests/test_r6_quote_choice.py`。
+
+### Fixed（基准首跑抓到并修复的误报）
+- 报告级**继承期间**不再要求出现在引文里（否则逐字支持的 claim 被降级）；
+- **日期型 value+unit**（2029 + 年）不再套用中文计量单位校验（英文 `2029-10` 曾误判）；
+- 同一数字出现在多个句子时，引文选择**优先词面重合度更高**的句子（440 亿的"重点平台"句曾挤掉逐字匹配句）。
+
+### Known gaps（基准测得，未修，写在 `bench/real/RESULTS.md` §3）
+- 表格页跨行数字定位（3.13 的 bugfix 行读到 3.14 的 2030-10）；
+- 无数值定性陈述（statement）无锚点 → not_found；
+- 跨语言日期/单位归一。
+
 ## v0.2.7 (unreleased) — 证据包标准 + 真实网络基线 + 结构减法收尾
 
 ### Added

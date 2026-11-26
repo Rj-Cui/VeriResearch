@@ -873,7 +873,10 @@ def locate_quote(claim_text: str, snapshot: str | None,
         context = context_chars(text)
         if context < MIN_QUOTE_CONTEXT:
             return
-        candidates.append((coverage, len(text), 0 if origin == "sentence" else 1, text, origin))
+        candidates.append((
+            coverage, len(text), 0 if origin == "sentence" else 1, text, origin,
+            util.text_overlap(claim_text, text),
+        ))
 
     for entry in index:
         consider(entry["start"], entry["end"], "sentence")
@@ -924,17 +927,23 @@ def locate_quote(claim_text: str, snapshot: str | None,
 
     if candidates:
         # Highest anchor coverage first; then the candidate whose Latin entity
-        # tokens match the claim (A公司 vs C公司); then a single sentence over a
-        # span; then the shortest quote (a tight quote is easier to audit).
+        # tokens match the claim (A公司 vs C公司); then the candidate that
+        # *reads like the claim* (the same number often appears in several
+        # sentences -- e.g. "440亿元" once scoped to 重点平台 and once not;
+        # the shortest-quote tie-break used to pick the scoped one and turn a
+        # verbatim-supported claim into a scope mismatch); then a single
+        # sentence over a span; then the shortest quote (a tight quote is
+        # easier to audit).
         candidates.sort(
             key=lambda item: (
                 -item[0],
                 -_subject_score(claim_text, item[3]),
+                -item[5],
                 item[2],
                 item[1],
             )
         )
-        coverage, _length, _origin_rank, text, origin = candidates[0]
+        coverage, _length, _origin_rank, text, origin, _overlap = candidates[0]
         subject = _subject_score(claim_text, text)
         return {
             "quote": text,

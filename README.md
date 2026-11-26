@@ -149,6 +149,18 @@ python scripts/repair.py --run <id> --apply safest    # 应用安全候选并自
 `--apply` 只写 `claims/claims.repaired.jsonl`，**不会覆盖**你的原始 ledger，也不会自动改写
 报告正文；应用后如果某条判定变差会自动回滚该条。
 
+### 真实报告基准（dev split）
+
+```bash
+vr bench-real --cases-dir bench/real/cases --labels gold          # 表格
+vr bench-real --cases-dir bench/real/cases --labels gold --json   # 机器可读
+```
+
+- 6 份真实写法报告 × 35 条双人标注（κ=0.797），引用真实网页快照，离线可跑。
+- 首跑：`unsafe_recall 0.778 (7/9)`、`false_alarm 0.154 (4/26)`、冲突 6/6、数字类检出 3/3；
+  期间类 1/3、无数值陈述误报 2/6 —— **这是 dev split，不能当公开准确率**。
+- 规范/限制/已知缺口：[`bench/real/spec.md`](bench/real/spec.md)｜结果与复现：[`bench/real/RESULTS.md`](bench/real/RESULTS.md)。
+
 ### 证据包：导出 / 离线验包 / 包外锚
 
 ```bash
@@ -331,7 +343,7 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch 
 ## 工程与 CI
 
 - 核心零第三方依赖（只用标准库）；`scrapling`（抓取后端）与 `pypdf`（PDF）都是可选。
-- 单元测试：`python -m unittest discover -s tests`（607 条，不联网）。
+- 单元测试：`python -m unittest discover -s tests`（654 条，不联网）。
 - 基准门禁：`python scripts/bench.py`（recall / false alarm 低于阈值即非零退出）。
 - CI：`.github/workflows/ci.yml` 在 Ubuntu + Windows × Python 3.10–3.13 上跑测试与基准，
   并验证基准可复现（跑两次结果必须一致）。

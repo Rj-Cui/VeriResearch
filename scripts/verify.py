@@ -233,6 +233,18 @@ _PERIOD_TOKEN_RE = re.compile(
 )
 
 
+def _date_like_claim(claim: dict[str, Any]) -> bool:
+    """True when value+unit is a year/month token ("2029" + "年"), not a quantity."""
+    unit = str(claim.get("unit") or "").strip()
+    if unit not in ("年", "月", "日", "号"):
+        return False
+    try:
+        number = float(claim.get("value"))
+    except (TypeError, ValueError):
+        return False
+    return 1000 <= number <= 2100
+
+
 def _claim_numbers_in_quote(claim: dict[str, Any], quote: str) -> bool:
     """True when the claim states no number, or every number is in the quote.
 
@@ -490,12 +502,23 @@ def _stage_issues(result: dict[str, Any], notes: list[str],
         )
     if not util.value_in_text(result.get("value"), quote):
         issues.append("value not in quote")
-    if not _period_present(result.get("period"), quote):
+    # A period inherited from the surrounding report text (``period_inherited``)
+    # was never stated by the claim itself; demanding it inside the quote turned
+    # a verbatim-supported sentence ("用户规模达 6.38 亿人") into a false
+    # partially_supported.  Only an *explicit* period is checked against the
+    # quote; an explicit period still catches "2023 年" claims quoted from a
+    # 2024 sentence.
+    inherited_period = bool((result.get("audit") or {}).get("period_inherited"))
+    if not inherited_period and not _period_present(result.get("period"), quote):
         issues.append("period not in quote")
     unit = str(result.get("unit") or "").strip()
     # The quote may write the unit in Chinese (百分之三十) or with a symbol (30%).
     if unit and not _unit_present(unit, util.normalize_chinese_numbers(quote)):
-        issues.append("unit not in quote")
+        # A year/month token is a date, not a measurement unit: "计划到 2029-10"
+        # extracts value=2029 + unit=年, and the English table writes "2029-10",
+        # so requiring the character 年 inside the quote was a false negative.
+        if not _date_like_claim(result):
+            issues.append("unit not in quote")
     missing = util.missing_numbers(result.get("text"), quote)
     if missing:
         issues.append("claim numbers not in quote: " + ", ".join(missing))

@@ -40,6 +40,7 @@ _MODULE_COMMANDS = {
     "llm-verify": ("llm_verify", "Independent LLM verifier."),
     "repair": ("repair", "Build a repair plan for failed claims."),
     "bench": ("bench", "Run the offline audit benchmark (recall / false-alarm)."),
+    "bench-real": ("bench_real", "Score audit output against real-report dev-split labels."),
     "verify-host": ("llm_verify", "Host-agent V3: write a verification pack or merge verdicts."),
     "checks": ("checks", "Deterministic checks for a file."),
     "evidence": ("evidence", "Evidence pack: root / export / verify / anchor."),
@@ -91,6 +92,7 @@ def _usage() -> str:
         "  vr status --run <run-id>",
         "  vr evidence export --run <run-dir> --out pack.zip",
         "  vr evidence verify pack.zip --expect-root sha256:<hex>",
+        "  vr bench-real --cases-dir bench/real/cases --labels gold",
         "",
         "兼容旧用法: python scripts/run.py ...  (宿主副本内同样可用)",
     ])

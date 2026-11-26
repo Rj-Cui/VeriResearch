@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "veriresearch"
-version = "0.2.7"
+version = "0.2.8"
 description = "Verifiable, claim-by-claim fact checking for research reports (local-first)."
 readme = "README.md"
 requires-python = ">=3.10"

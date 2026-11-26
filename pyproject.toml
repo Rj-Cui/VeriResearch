@@ -40,6 +40,9 @@ packages = ["scripts"]
 # config/default.json is the loader's first choice and schemas/ documents the
 # ledger formats.  scripts/config.py also embeds DEFAULT_CONFIG as a fallback,
 # so an install that lost these files degrades instead of returning {}.
+[tool.setuptools]
+packages = ["scripts"]
+
 [tool.setuptools.data-files]
 "share/veriresearch/config" = ["config/default.json"]
 "share/veriresearch/config/gates" = ["config/gates/*.json"]

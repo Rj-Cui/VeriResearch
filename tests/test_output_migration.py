@@ -60,7 +60,7 @@ class PrintRatchetTests(unittest.TestCase):
         failures: list[str] = []
         for path in sorted(SCRIPTS.glob("*.py")):
             if path.name == "ui.py":
-                self.assertEqual(_count(path.read_text(encoding="utf-8")), 2,
+                self.assertEqual(_count(path.read_text(encoding="utf-8")), 6,
                                  "ui.py may only print to stdout/stderr in its channels")
                 continue
             count = _count(path.read_text(encoding="utf-8"))

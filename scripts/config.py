@@ -427,7 +427,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-def resolve_output_root() -> tuple[Path, str]:
+def resolve_output_root(*args, **kwargs) -> tuple[Path, str]:
     """Canonical output root: Windows short (RUNNER~1) paths are expanded."""
-    path, source = _resolve_output_root_raw()
+    path, source = _resolve_output_root_raw(*args, **kwargs)
     return path.resolve(), source

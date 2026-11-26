@@ -15,6 +15,25 @@ import workspace  # noqa: E402
 
 ACCEPTED_VERDICTS = {"supported", "inference"}
 WEAK_VERDICTS = {"partially_supported", "stale", "ambiguous"}
+# The wide gate: same set as ``verify`` / ``audit``.  A report is a publishable
+# artifact, so it must fail whenever the ledger it renders is unsafe -- printing
+# ``not_found`` rows and still exiting 0 was the F7 "three different answers"
+# bug.
+UNSAFE_VERDICTS = (
+    "not_found", "contradicted", "partially_supported", "stale", "ambiguous",
+)
+# Same ordering as repair.VERDICT_SEVERITY: only used to detect a V3 verdict that
+# is *weaker* than the current deterministic verdict (i.e. based on old tests).
+VERDICT_SEVERITY = {
+    "supported": 0,
+    "inference": 0,
+    "partially_supported": 1,
+    "pending": 2,
+    "stale": 2,
+    "ambiguous": 2,
+    "not_found": 3,
+    "contradicted": 4,
+}
 
 
 def _cell(value) -> str:
@@ -31,17 +50,124 @@ def _table(headers: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
-def _load_claims(run_dir: Path) -> tuple[list[dict], bool]:
-    """Prefer the LLM ledger only when it covers every deterministic claim.
+def _gate_summary(claims: list[dict]) -> dict:
+    """The report's release gate, computed from the verdicts this report renders.
 
-    A capped run still writes every claim (unprocessed ones as
-    ``llm_verdict=skipped``), so length is the useful completeness check.
+    ``unsafe`` is the wide set used by ``vr verify`` / ``vr audit`` so the three
+    entry points cannot disagree again (F7).  ``rc`` is what ``main`` returns.
+    """
+    counts: dict[str, int] = {}
+    for claim in claims:
+        verdict = str(claim.get("verdict") or "pending")
+        counts[verdict] = counts.get(verdict, 0) + 1
+    unsafe_by_verdict = {
+        verdict: int(counts.get(verdict, 0))
+        for verdict in UNSAFE_VERDICTS
+        if int(counts.get(verdict, 0))
+    }
+    unsafe = sum(unsafe_by_verdict.values())
+    return {
+        "rc": 1 if unsafe else 0,
+        "claims": len(claims),
+        "counts": counts,
+        "failed": int(counts.get("not_found", 0)) + int(counts.get("contradicted", 0)),
+        "unsafe": unsafe,
+        "unsafe_by_verdict": unsafe_by_verdict,
+    }
+
+
+def _llm_ledger_stale(run_dir: Path) -> str:
+    """Why the merged V3 ledger must not be rendered, or "" when it is usable.
+
+    A stale ``claims.llm-verified.jsonl`` used to be rendered silently (F7): the
+    report table showed the old V3 ``supported`` even after the deterministic
+    ledger had been re-verified to ``not_found``.  Four independent signals:
+
+    1. the LLM ledger is older than ``claims.jsonl`` (the ledger was edited
+       after the LLM pass);
+    2. a claim text changed after the LLM pass;
+    3. the deterministic verdict recorded in the LLM ledger differs from the
+       current ``claims.verified.jsonl`` (e.g. a snapshot was edited and the
+       run re-verified, so the V3 conclusion is based on old evidence);
+    4. for older ledgers without that field: the V3 verdict is *weaker* than
+       the current deterministic verdict (a stale V3 must not pass the gate).
+    """
+    llm_path = run_dir / "claims" / "claims.llm-verified.jsonl"
+    if not llm_path.is_file():
+        return ""
+    raw_path = run_dir / "claims" / "claims.jsonl"
+    reasons: list[str] = []
+    try:
+        if raw_path.is_file() and llm_path.stat().st_mtime_ns < raw_path.stat().st_mtime_ns:
+            reasons.append(
+                "claims.llm-verified.jsonl 比 claims.jsonl 旧"
+                "（LLM 复核之后 ledger 又被改过）"
+            )
+    except OSError:
+        pass
+    try:
+        llm_rows = util.read_jsonl(llm_path)
+        raw_by_id = {
+            str(row.get("claim_id")): row for row in util.read_jsonl(raw_path)
+        } if raw_path.is_file() else {}
+        verified_by_id = {
+            str(row.get("claim_id")): str(row.get("verdict") or "")
+            for row in util.read_jsonl(run_dir / "claims" / "claims.verified.jsonl")
+        }
+    except (OSError, ValueError) as exc:
+        # A corrupt LLM ledger must not crash the report renderer: fall back to
+        # the deterministic ledger and say why.
+        reasons.append(
+            "claims.llm-verified.jsonl 无法读取/解析"
+            f"（{type(exc).__name__}: {exc}）"
+        )
+        return "；".join(reasons[:2])
+    for row in llm_rows:
+        claim_id = str(row.get("claim_id") or "")
+        if not claim_id:
+            continue
+        raw = raw_by_id.get(claim_id)
+        if raw is not None and str(row.get("text") or "") != str(raw.get("text") or ""):
+            reasons.append(f"claim {claim_id} 的文本在 LLM 复核之后被改过")
+            break
+        recorded = str(row.get("deterministic_verdict") or "")
+        current = verified_by_id.get(claim_id)
+        if recorded and current and recorded != current:
+            reasons.append(
+                f"claim {claim_id} 的确定性结论已从 {recorded} 变为 {current}"
+                "（LLM 判定基于旧核查）"
+            )
+            break
+        final = str(row.get("verdict") or "")
+        if (
+            final
+            and current
+            and VERDICT_SEVERITY.get(final, 2) < VERDICT_SEVERITY.get(current, 2)
+        ):
+            # Older ledgers have no ``deterministic_verdict`` field; a V3 verdict
+            # weaker than the fresh deterministic one can only come from stale
+            # evidence (e.g. the snapshot was edited after the LLM pass).
+            reasons.append(
+                f"claim {claim_id} 的 V3 结论 {final} 比当前确定性核查 {current} "
+                "宽松（基于旧证据）"
+            )
+            break
+    return "；".join(reasons[:2])
+
+
+def _load_claims(run_dir: Path) -> tuple[list[dict], bool, str]:
+    """Pick the ledger to render: (claims, has_llm, v3_stale_warning).
+
+    The LLM ledger is preferred only when it covers every deterministic claim
+    **and** is not stale.  A stale V3 ledger is never rendered silently: the
+    deterministic ledger wins and the report carries a ``V3 stale`` warning.
     Deterministic fields are merged in so older runs still show evidence level.
     """
     llm_path = run_dir / "claims" / "claims.llm-verified.jsonl"
     verified = util.read_jsonl(run_dir / "claims" / "claims.verified.jsonl")
     verified_by_id = {str(row.get("claim_id")): row for row in verified}
-    if llm_path.exists():
+    stale = _llm_ledger_stale(run_dir)
+    if llm_path.exists() and not stale:
         claims = util.read_jsonl(llm_path)
         if claims and (not verified or len(claims) >= len(verified)):
             merged = []
@@ -49,21 +175,22 @@ def _load_claims(run_dir: Path) -> tuple[list[dict], bool]:
                 base = dict(verified_by_id.get(str(claim.get("claim_id")), {}))
                 base.update({k: v for k, v in claim.items() if v is not None})
                 merged.append(base)
-            return merged, True
+            return merged, True, ""
     if verified:
-        return verified, False
-    return util.read_jsonl(run_dir / "claims" / "claims.jsonl"), False
+        return verified, False, stale
+    return util.read_jsonl(run_dir / "claims" / "claims.jsonl"), False, stale
 
 
 def render(run_dir: str | Path, title: str, narrative_path: str | Path | None = None) -> Path:
     run_dir = Path(run_dir)
-    claims, has_llm = _load_claims(run_dir)
+    claims, has_llm, stale_warning = _load_claims(run_dir)
     sources = util.read_jsonl(run_dir / "sources.jsonl")
     counts: dict[str, int] = {}
     for claim in claims:
         verdict = str(claim.get("verdict") or "pending")
         counts[verdict] = counts.get(verdict, 0) + 1
     failed = int(counts.get("not_found", 0)) + int(counts.get("contradicted", 0))
+    gate = _gate_summary(claims)
     accepted = [c for c in claims if str(c.get("verdict")) in ACCEPTED_VERDICTS]
     weak = [c for c in claims if str(c.get("verdict")) in WEAK_VERDICTS]
     rejected = [
@@ -148,6 +275,26 @@ def render(run_dir: str | Path, title: str, narrative_path: str | Path | None = 
             "",
         ]
 
+    gate_line = (
+        f"- Gate: rc={gate['rc']} · unsafe={gate['unsafe']} "
+        f"（not_found+contradicted={gate['failed']}；"
+        f"unsafe 明细 `{json.dumps(gate['unsafe_by_verdict'], ensure_ascii=False)}`）"
+    )
+    summary_block = [
+        f"- Claims: {len(claims)}",
+        f"- Counts: `{json.dumps(counts, ensure_ascii=False)}`",
+        f"- Failed (not_found + contradicted): {failed}",
+        f"- Weak evidence (partially_supported / stale / ambiguous): {len(weak)}",
+        gate_line,
+        "- Independent LLM verification: `outputs/llm-verification.md`" if has_llm else "",
+    ]
+    if stale_warning:
+        summary_block.append(
+            f"- **V3 stale**: {stale_warning}；本报告改用确定性 ledger，"
+            "未使用旧 LLM 判定。"
+        )
+    summary_block.append("")
+
     body = [
         f"# {title}",
         "",
@@ -156,12 +303,7 @@ def render(run_dir: str | Path, title: str, narrative_path: str | Path | None = 
         *narrative_block,
         "## 核查摘要",
         "",
-        f"- Claims: {len(claims)}",
-        f"- Counts: `{json.dumps(counts, ensure_ascii=False)}`",
-        f"- Failed (not_found + contradicted): {failed}",
-        f"- Weak evidence (partially_supported / stale / ambiguous): {len(weak)}",
-        "- Independent LLM verification: `outputs/llm-verification.md`" if has_llm else "",
-        "",
+        *summary_block,
         "## 事实与证据",
         "",
         _table(
@@ -201,11 +343,13 @@ def render(run_dir: str | Path, title: str, narrative_path: str | Path | None = 
         "- `ambiguous`：快照相关但无法判定，需要人工复核。",
         "- `inference`：推断，不作为事实。",
         "- `V1`：引文匹配；`V2`：引文 + 关键值/期间/单位/数字；`V3`：V2 + 独立 LLM 支持 + 快照哈希校验。",
+        "- `Gate`：与 `vr verify` / `vr audit` 同口径；`unsafe` = "
+        "not_found + contradicted + partially_supported + stale + ambiguous，"
+        "unsafe > 0 时 `scripts/report.py` 退出码为 1。",
         "",
     ]
     out = run_dir / "outputs" / "report.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(body), encoding="utf-8")
+    util.atomic_write_text(out, "\n".join(body))
     return out
 
 
@@ -215,12 +359,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--title", required=True)
     args = parser.parse_args(argv)
     run_dir = workspace.find_run(args.run)
+    claims, _has_llm, stale_warning = _load_claims(run_dir)
+    gate = _gate_summary(claims)
     out = render(run_dir, args.title)
     workspace.update_manifest(
         run_dir, status="completed", finished_at=util.now_iso()
     )
-    print(json.dumps({"report": str(out)}, ensure_ascii=False, indent=2))
-    return 0
+    payload = {"report": str(out), "gate": gate, "v3_stale": bool(stale_warning)}
+    if stale_warning:
+        payload["v3_stale_reason"] = stale_warning
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    if stale_warning:
+        print(
+            f"[report] V3 stale: {stale_warning}；已改用确定性 ledger，"
+            "报告不会展示旧 LLM 判定。",
+            file=sys.stderr,
+        )
+    return int(gate["rc"])
 
 
 if __name__ == "__main__":

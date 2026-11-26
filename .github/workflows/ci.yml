@@ -18,32 +18,60 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
+    env:
+      # windows-latest 的 ANSI 代码页是 cp1252；不显式指定 UTF-8 时，
+      # 子进程 mock 会按 cp1252 解码 UTF-8 的 stdin，测试变成环境相关的红。
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      # The core has ZERO third-party dependencies on purpose.  Do not add an
-      # install step: that promise should be tested, not assumed.
+      # The core has ZERO third-party runtime dependencies on purpose.  The
+      # install smoke at the end of this job is not a dependency: it validates
+      # that a plain `pip install .` ships config/default.json + schemas/ and
+      # installs working `vr`/`veriresearch` entry points outside the checkout
+      # (the packaging claim was previously never tested).
       - name: Environment (doctor)
         run: python -m scripts.cli doctor
+      - name: CLI entry point smoke
+        run: python -m scripts.cli --version
       - name: Unit tests
         run: python -m unittest discover -s tests -v
-      - name: Audit benchmark (recall / false alarm)
-        run: python scripts/bench.py --write bench/RESULTS.md
-      - name: Benchmark must stay above the promised thresholds
+      - name: Benchmark result is committed and up to date
+        run: |
+          python scripts/bench.py --write bench/RESULTS.md
+          git diff --exit-code -- bench/RESULTS.md
+      - name: Audit benchmark (recall / false alarm / meta ledger)
         run: python scripts/bench.py
+      - name: Non-editable install smoke (packaging data + console scripts)
+        # A wheel must carry config/default.json and schemas/; run everything
+        # from a directory outside the checkout so the installed copy (not the
+        # source tree) is what gets exercised.
+        run: |
+          python -m pip install --disable-pip-version-check .
+          cd "${{ runner.temp }}"
+          vr --version
+          veriresearch --version
+          python -c "from scripts import config; p = config._default_config_path(); assert p is not None and p.is_file(), p; defaults = config.load_defaults(); assert defaults.get('verification', {}).get('level') == 'V3', defaults; print('installed defaults ok:', p)"
 
   reproducible:
     name: benchmark is deterministic
     runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Run the benchmark twice and compare
+      - name: Run the benchmark twice and compare the full JSON
+        # No `|| true`: a below-threshold or meta-mismatch exit must fail the
+        # job.  Compare the sha256 of the whole JSON (per-case checks included),
+        # not just two aggregate floats, so a case-level flip cannot slip by.
         run: |
-          python scripts/bench.py --json > /tmp/bench1.json || true
-          python scripts/bench.py --json > /tmp/bench2.json || true
-          python -c "import json; a=json.load(open('/tmp/bench1.json')); b=json.load(open('/tmp/bench2.json')); assert (a['recall'], a['false_alarm']) == (b['recall'], b['false_alarm']), (a, b); print('reproducible:', a['recall'], a['false_alarm'])"
+          python scripts/bench.py --json > bench1.json
+          python scripts/bench.py --json > bench2.json
+          python -c "import hashlib; digest=lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest(); a, b = digest('bench1.json'), digest('bench2.json'); assert a == b, (a, b); print('reproducible sha256:', a)"

@@ -1,10 +1,12 @@
 # 审计基准结果
 
-- 核心用例：9 个，检查项 39 个，失败 0 个
+- 核心用例：9 个，检查项 39 个，失败 0 个（对照误报见下，按严格 supported 口径另计）
 - **注入错误检出率（recall）：100.0%** （11/11）
-- **误报率（false alarm）：0.0%** （0/16 个对照被误判）
+- **误报率（false alarm）：6.25%** （1/16 个对照未判为 supported）
 
-| 用例 | claims | 检出/注入 | 对照通过 | 冲突 | 失败检查 |
+> 对照计入误报的判据：只有判定为 `supported` 才算通过；`partially_supported`、`stale`、`ambiguous`、`not_found` 均按项目定义计为「正确引用被误判」。
+
+| 用例 | claims | 检出/注入 | 对照 supported | 冲突 | 失败检查 |
 |---|---|---|---|---|---|
 | market-three-scopes | 8 | 3/3 | 5/5 | 1 | 无 |
 | paraphrase-vs-subject-swap | 2 | 1/1 | 1/1 | 0 | 无 |
@@ -14,7 +16,7 @@
 | conflict-vs-different-metric | 3 | 0/0 | 3/3 | 1 | 无 |
 | uncited-found-and-missing | 2 | 1/1 | 1/1 | 0 | 无 |
 | tables-code-and-meta | 3 | 2/2 | 1/1 | 0 | 无 |
-| cross-language | 1 | 0/0 | 1/1 | 0 | 无 |
+| cross-language | 1 | 0/0 | 0/1 | 0 | 无 |
 
 ## 已知能力边界（不计入上面的 recall / 误报率）
 

@@ -42,15 +42,26 @@ _MODULE_COMMANDS = {
     "bench": ("bench", "Run the offline audit benchmark (recall / false-alarm)."),
     "verify-host": ("llm_verify", "Host-agent V3: write a verification pack or merge verdicts."),
     "checks": ("checks", "Deterministic checks for a file."),
+    "evidence": ("evidence", "Evidence pack: root / export / verify / anchor."),
 }
 
 def _project_version() -> str:
-    """Read the single source of truth: pyproject.toml."""
+    """Read the single source of truth: pyproject.toml, then installed metadata.
+
+    A non-editable install has no pyproject.toml next to ``scripts/``; before the
+    metadata fallback that made ``vr --version`` print ``0.0.0``.  Only when
+    neither source exists does the placeholder version remain.
+    """
     try:
         import tomllib
         path = Path(__file__).resolve().parents[1] / "pyproject.toml"
         return str(tomllib.loads(path.read_text(encoding="utf-8"))["project"]["version"])
     except Exception:  # noqa: BLE001 - version display must never break the CLI
+        pass
+    try:
+        from importlib.metadata import version as _installed_version
+        return str(_installed_version("veriresearch"))
+    except Exception:  # noqa: BLE001
         return "0.0.0"
 
 
@@ -78,6 +89,8 @@ def _usage() -> str:
         "  vr doctor",
         "  vr init --slug my-topic",
         "  vr status --run <run-id>",
+        "  vr evidence export --run <run-dir> --out pack.zip",
+        "  vr evidence verify pack.zip --expect-root sha256:<hex>",
         "",
         "兼容旧用法: python scripts/run.py ...  (宿主副本内同样可用)",
     ])
@@ -194,13 +207,59 @@ def doctor(argv: list[str]) -> int:
         f"local_config: {local_config} "
         f"({'exists' if local_config.exists() else 'missing — 将使用默认输出目录'})"
     )
+    try:
+        remembered = config_mod.last_root()
+    except Exception:  # noqa: BLE001 - doctor must never traceback
+        remembered = None
+    print(f"last_root: {remembered or '(unset)'}")
     print(f"host: {cfg.get('host')}")
     print(f"scrapling: {_scrapling_state(cfg)}")
     print(f"last_run: {_latest_run(output_root)}")
     return 0
 
 
+def _gate_audit_level(rest: list[str]) -> list[str]:
+    """Force ``--llm none`` when ``verification.level`` is V1.
+
+    ``vr audit`` dispatches straight to ``audit.py`` (whose ``resolve_llm`` is
+    owned by another fix round), so the V1 gate is applied by the dispatcher:
+    the observable behaviour matches ``run.py audit`` — deterministic-only
+    verification.  V2/V3 keep their current behaviour.  An explicit ``--llm``
+    is overridden on purpose: ``verification.level=V1`` means "no LLM pass".
+    """
+    try:
+        import config as config_mod
+        cfg = config_mod.resolve()
+    except Exception:  # noqa: BLE001 - a broken config must not break dispatch
+        return rest
+    if config_mod.llm_pass_allowed(cfg):
+        return rest
+    print(
+        "[config] verification.level=V1：跳过独立 LLM 复核（仅确定性核查）；"
+        "如需 LLM 复核请把 verification.level 设为 V2/V3",
+        file=sys.stderr,
+    )
+    cleaned: list[str] = []
+    skip_value = False
+    for token in rest:
+        if skip_value:
+            skip_value = False
+            continue
+        if token == "--llm":
+            skip_value = True
+            continue
+        if token.startswith("--llm="):
+            continue
+        cleaned.append(token)
+    return [*cleaned, "--llm", "none"]
+
+
 def main(argv: list[str] | None = None) -> int:
+    try:
+        import util as util_mod
+        util_mod.ensure_utf8_stdio()
+    except ImportError:
+        pass
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
         print(_usage())
@@ -222,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         return _module_main("run", [command, *rest])
     if command in _MODULE_COMMANDS:
         module_name, _ = _MODULE_COMMANDS[command]
+        if module_name == "audit":
+            rest = _gate_audit_level(rest)
         return _module_main(module_name, rest)
 
     print(f"未知子命令: {command}\n", file=sys.stderr)

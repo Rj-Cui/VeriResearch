@@ -3,6 +3,12 @@
 A run may live under any output root (``--root``, the environment variable, the
 author checkout's ``runs/``, or a per-user folder).  ``find_run`` therefore
 searches every plausible root instead of only ``<PROJECT_ROOT>/runs``.
+
+``find_run`` validates what it returns: a run is a *directory* carrying
+``manifest.json`` or ``claims/`` (hand-made fetch-only run folders that just
+have ``snapshots/``/``sources.jsonl`` are also accepted so the fetch CLI keeps
+working on them).  A file, an arbitrary folder, or a prefix that exists under
+more than one root is a usage error (exit 2) instead of a silent mis-resolution.
 """
 
 from __future__ import annotations
@@ -23,6 +29,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SUBDIRS = ("snapshots", "claims", "outputs", "self-check", "logs", "sources")
 OUTPUT_ROOT_ENV = "VERIRESEARCH_OUTPUT_ROOT"
 MAX_CREATE_ATTEMPTS = 8
+
+# What makes a directory a run: the manifest that create_run() writes, or a
+# claim ledger.  A partial run folder (fetch-only, or one built by hand/tests)
+# is accepted through its fixed subdirectories/ledger so the fetch CLI keeps
+# being usable on it — see module docstring.
+RUN_MARKERS = ("manifest.json", "claims")
+PARTIAL_RUN_MARKERS = ("snapshots", "sources.jsonl")
 
 
 def _next_run_id(root: Path, slug: str, salt: str | None = None) -> str:
@@ -152,35 +165,121 @@ def _run_roots(root: str | Path | None = None) -> list[Path]:
     return roots
 
 
+def is_run_dir(path: str | Path) -> bool:
+    """True when ``path`` is a directory that can serve as a run folder."""
+    path = Path(path)
+    try:
+        if not path.is_dir():
+            return False
+    except OSError:
+        return False
+    for name in RUN_MARKERS:
+        marker = path / name
+        try:
+            if marker.is_file() or marker.is_dir():
+                return True
+        except OSError:
+            continue
+    for name in PARTIAL_RUN_MARKERS:
+        marker = path / name
+        try:
+            if marker.is_dir() or marker.is_file():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _run_lookup_error(message: str) -> None:
+    """Print a readable error and exit 2 (argparse-style usage failure)."""
+    print(message, file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _validated_run_dir(path: Path, arg: str) -> Path:
+    try:
+        is_dir = path.is_dir()
+    except OSError as exc:
+        _run_lookup_error(f"run not found: {arg}（无法读取 {path}: {exc}）")
+    if not is_dir:
+        _run_lookup_error(
+            f"not a run directory: {path}（--run {arg!r} 指向的是文件；需要一个 run 目录）"
+        )
+    if not is_run_dir(path):
+        _run_lookup_error(
+            f"not a run directory: {path}"
+            "（缺少 manifest.json 或 claims/；--run 必须指向 run 目录）"
+        )
+    return path.resolve()
+
+
 def find_run(run_arg: str, root: str | Path | None = None) -> Path:
     """Find a run by existing path or by exact/unique-prefix run id.
 
-    Searches every plausible output root in a fixed order and raises
-    ``SystemExit`` listing all attempted locations when nothing matches.
+    Returns only directories that look like runs (see :func:`is_run_dir`): an
+    arbitrary file/folder, or a run-id prefix that matches under more than one
+    root, is an explicit usage error instead of a silent mis-resolution.  A
+    plain "not found" keeps the old behaviour (one readable SystemExit listing
+    every attempted location).
     """
-    arg = str(run_arg)
+    arg = str(run_arg).strip()
+    if not arg:
+        _run_lookup_error("run not found: empty --run value")
     direct = Path(arg).expanduser()
     if direct.exists():
-        return direct.resolve()
+        return _validated_run_dir(direct, arg)
 
     attempts: list[str] = [str(_resolve_root(direct) or direct)]
+    exact: list[tuple[Path, Path]] = []   # (search root, run dir)
+    prefixed: list[tuple[Path, Path]] = []
+    invalid: list[Path] = []
+
+    def add(bucket: list[tuple[Path, Path]], search_root: Path, candidate: Path) -> None:
+        resolved = candidate.resolve()
+        if any(resolved == existing for _root, existing in bucket):
+            return
+        bucket.append((search_root, resolved))
+
     for search_root in _run_roots(root):
         attempts.append(str(search_root))
         if not search_root.is_dir():
             continue
-        exact = search_root / arg
-        if exact.is_dir():
-            return exact.resolve()
-        matches = sorted(
-            p for p in search_root.iterdir() if p.is_dir() and p.name.startswith(arg)
-        )
-        if len(matches) == 1:
-            return matches[0].resolve()
-        if len(matches) > 1:
-            names = ", ".join(p.name for p in matches)
-            raise SystemExit(
-                f"multiple runs match {arg!r} under {search_root}: {names}"
+        try:
+            children = sorted(p for p in search_root.iterdir() if p.is_dir())
+        except OSError:
+            continue
+        for candidate in children:
+            if candidate.name == arg:
+                if is_run_dir(candidate):
+                    add(exact, search_root, candidate)
+                else:
+                    invalid.append(candidate.resolve())
+            elif candidate.name.startswith(arg):
+                if is_run_dir(candidate):
+                    add(prefixed, search_root, candidate)
+                else:
+                    invalid.append(candidate.resolve())
+
+    for bucket in (exact, prefixed):
+        if len(bucket) == 1:
+            return bucket[0][1]
+        if len(bucket) > 1:
+            listing = "\n".join(
+                f"  - {run_dir}（root: {search_root}）" for search_root, run_dir in bucket
             )
+            _run_lookup_error(
+                f"multiple runs match {arg!r} across output roots; "
+                "refusing to guess:\n"
+                f"{listing}\n"
+                "pass the full run path or --root to disambiguate."
+            )
+
+    if invalid:
+        listing = "\n".join(f"  - {item}" for item in dict.fromkeys(invalid))
+        _run_lookup_error(
+            f"run not found: {arg!r}；以下目录名匹配但不是 run 目录"
+            "（缺少 manifest.json 或 claims/）:\n" + listing
+        )
 
     tried = "\n".join(f"  - {item}" for item in attempts)
     raise SystemExit(f"run not found: {arg}\ntried these locations:\n{tried}")

@@ -24,7 +24,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -51,8 +50,45 @@ MIN_OVERLAP_FOR_SUGGESTION = 0.55
 MIN_QUOTE_CONTEXT = 4
 CLAUSE_SPLIT_RE = re.compile(r"(?<=[，,、；;])")
 
+
+class CannotAudit(Exception):
+    """The audit cannot run at all: bad input, no sources, no snapshots.
+
+    This maps to exit code 2 ("无法核查") and is deliberately different from
+    exit code 1 ("audit ran, found problems").  Do not replace this with
+    ``raise SystemExit("message")``: a string SystemExit is normalised to 1 by
+    the CLI dispatcher and would make "nothing was checked" look like
+    "everything was checked and some claims failed".
+    """
+
+
 TERMINATORS = "。！？!?；;…\n"
 CLOSERS = "”’」』】〉\"'）)"
+
+# --- English sentence splitting (P1) ---------------------------------------
+# A bare "." cannot simply be added to TERMINATORS: it also appears in decimals
+# (3.5), abbreviations (U.S. / Inc. / e.g.), domains (example.com) and URLs.
+# Before this look-around existed, an English report was one single "sentence":
+# only one claim survived and every other fact in it was silently dropped.
+EN_ABBREVIATIONS = (
+    "U.S.", "Inc.", "Ltd.", "Co.", "No.", "Fig.", "e.g.", "i.e.", "etc.",
+    "Mr.", "Ms.", "Dr.", "St.",
+)
+_EN_ABBREVIATIONS_LOWER = tuple(abbreviation.lower() for abbreviation in EN_ABBREVIATIONS)
+# A "." followed by one of these continues the current token: numbers in ids
+# (v1.2), version strings, or a closing bracket like "(see 3.)".
+_EN_DOT_CONTINUES = "0123456789)]}"
+# Initialisms are written with an internal dot per letter (U.S. / U.K. / U.S.A.).
+_EN_INITIALISM_TAIL_RE = re.compile(r"(?<![A-Za-z])(?:[A-Z]\.){2,}$")
+# Tokens whose internal dots never end a sentence: URLs, e-mail addresses and
+# bare domains such as https://x.y/z, a@b.com, example.com.
+EN_WEB_TOKEN_RE = re.compile(
+    r"(?:https?://|www\.)\S+"
+    r"|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+    r"|(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}"
+)
+# A candidate web token is delimited by whitespace or CJK/ASCII punctuation.
+_WEB_TOKEN_BOUNDARY = frozenset(" \t\r\n，。；、！？：（）()[]{}<>\"'「」『』…")
 
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*$")
 LIST_RE = re.compile(r"^\s{0,3}(?:[-*+]|\d{1,2}[.)、])\s+(.+)$")
@@ -60,9 +96,10 @@ TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 REF_DEF_RE = re.compile(r"^\s*\[([^\]]{1,40})\]:\s*<?(https?://[^\s>)]+)>?")
 LINK_RE = re.compile(r"\[([^\]]*)\]\((https?://[^)\s]+)\)")
-INLINE_LINK_LABEL_RE = re.compile(r"\[([^\]]*)\]\(https?://[^)\s]+\)")
 BARE_URL_RE = re.compile(r"(?<![(\[<\"'])https?://[^\s<>\)\]\"'，。；、]+")
-MARKER_RE = re.compile(r"\[(\^?[A-Za-z]?\d{1,3}(?:\s*[,，\-–]\s*\^?[A-Za-z]?\d{1,3})*)\]")
+_MARKER_BODY = r"\^?[A-Za-z]?\d{1,3}(?:\s*[,，、\-–~]\s*\^?[A-Za-z]?\d{1,3})*"
+# ``[1]`` and the CJK full-width ``【1】`` are both common citation styles.
+MARKER_RE = re.compile(r"(?:\[|【)(" + _MARKER_BODY + r")(?:\]|】)")
 ID_MARKER_RE = re.compile(r"\bc\d{1,4}\b")
 
 REF_SECTION_HINTS = ("参考", "来源", "出处", "文献", "reference", "source", "citation")
@@ -71,31 +108,49 @@ UNIT_ORDER = (
     "万亿元", "万亿美元", "亿美元", "亿元",
     "亿人", "亿部", "亿次", "亿件", "亿台", "亿个", "亿吨",
     "万部", "万人", "万次", "万件", "万台", "万个", "万吨",
-    "亿", "万元", "万", "元", "美元",
+    # 万亿 (1e12) must come before 万元/万, otherwise "30万亿元" is read as 30万.
+    "亿", "万亿", "万元", "万", "元", "美元",
     "个百分点", "百分点", "%", "％", "人", "部", "种", "家", "个", "条",
     "次", "集", "台", "篇", "项", "倍", "名", "位", "吨", "秒", "年", "月", "日",
 )
 UNIT_PATTERN = "|".join(re.escape(unit) for unit in UNIT_ORDER)
+# English magnitude/ratio units (P1).  The trailing ``(?![A-Za-z])`` keeps
+# "638 millions" / "5 billionaire" from being truncated to the unit
+# "million"/"billion".  No value conversion is attempted: the claim keeps the
+# written unit (and may even leave it empty), the number itself is what gets
+# compared against the snapshot.
+EN_UNIT_ORDER = ("trillion", "billion", "million", "percent", "bn", "mn")
+EN_UNIT_PATTERN = "|".join(unit + r"(?![A-Za-z])" for unit in EN_UNIT_ORDER)
+ALL_UNIT_PATTERN = "|".join((UNIT_PATTERN, EN_UNIT_PATTERN))
 
 PRIMARY_UNITS = {
     "万亿元": 5, "亿元": 5, "亿": 5, "万元": 5, "万部": 5, "万人": 5, "万": 5,
-    "元": 5, "美元": 5,
+    "万亿": 5, "元": 5, "美元": 5,
     "亿人": 4, "亿部": 4, "亿次": 4, "亿件": 4, "亿台": 4, "亿个": 4, "亿吨": 4,
     "万次": 4, "万件": 4, "万台": 4, "万个": 4, "万吨": 4,
     "人": 4, "部": 4, "种": 4, "家": 4, "个": 4, "条": 4, "次": 4, "集": 4,
     "台": 4, "篇": 4, "项": 4, "名": 4, "位": 4, "吨": 4,
     "个百分点": 3, "百分点": 3, "%": 3, "％": 3, "倍": 3,
+    # English units rank like their Chinese counterparts (still no conversion).
+    "trillion": 5, "billion": 5, "bn": 5, "million": 4, "mn": 4, "percent": 3,
     "年": 1, "月": 1, "日": 1,
 }
 WEAK_UNITS = {"年", "月", "日"}
 
 NUMBER_UNIT_RE = re.compile(
-    r"(?<![0-9A-Za-z_.])([+-]?\d[\d,，]*(?:\.\d+)?)\s*(" + UNIT_PATTERN + r")?"
+    r"(?<![0-9A-Za-z_.])([+-]?\d[\d,，]*(?:\.\d+)?)\s*(" + ALL_UNIT_PATTERN + r")?"
 )
 
 PERIOD_RE = re.compile(
-    r"((?:20\d{2})\s*年(?:\s*(?:第?[一二三四1-4]\s*季度|上半年|下半年|全年))?"
+    # Ranges first, then months, then quarters/halves, then bare years: the
+    # alternation stops at the first match, so the most specific form must win.
+    r"((?:20\d{2})\s*年\s*(?:0?[1-9]|1[0-2])\s*月?\s*[-–—至~]\s*(?:0?[1-9]|1[0-2])\s*月"
+    r"|(?:20\d{2})\s*年\s*(?:0?[1-9]|1[0-2])\s*月"
+    r"|(?:20\d{2})\s*年\s*(?:第?[一二三四1-4]\s*季度|上半年|下半年|全年)"
+    r"|(?:20\d{2})\s*[Hh]\s*[12](?![0-9])"
+    r"|(?:20\d{2})\s*[Qq]\s*[1-4](?![0-9])"
     r"|(?:20\d{2})[-/](?:0?[1-9]|1[0-2])(?![0-9])"
+    r"|(?:20\d{2})\s*年(?![0-9])"
     r"|(?:20\d{2}))"
 )
 
@@ -129,11 +184,70 @@ REPORT_META_LINE_RE = re.compile(
 # report parsing
 # --------------------------------------------------------------------------
 
+def _dot_inside_web_token(text: str, index: int) -> bool:
+    """True when the "." at ``index`` is inside a URL, e-mail or domain token.
+
+    Only interior dots count: the final dot in "see example.com." still ends the
+    sentence.  The token is bounded by whitespace/CJK punctuation, so this never
+    needs to scan the whole text.
+    """
+    start = index
+    while start > 0 and text[start - 1] not in _WEB_TOKEN_BOUNDARY:
+        start -= 1
+    end = index + 1
+    while end < len(text) and text[end] not in _WEB_TOKEN_BOUNDARY:
+        end += 1
+    token = text[start:end]
+    core = token.rstrip(".")
+    if len(core) <= index - start:
+        return False  # the dot is the token's last character: it ends a sentence
+    if "@" in core or "://" in core:
+        return True
+    host = core.split("/", 1)[0]
+    return bool(EN_WEB_TOKEN_RE.fullmatch(host)) and "." in host
+
+
+def _is_english_terminal_dot(text: str, index: int) -> bool:
+    """True when the "." at ``index`` ends an English sentence.
+
+    False keeps the dot inside its token/sentence for: decimals (3.5, 0.9%),
+    ellipses (...), known abbreviations/titles (U.S. / Inc. / Mr. / e.g.),
+    initialisms (U.S.A.), domains/e-mails/URLs, and cases where the next
+    character continues the token (lowercase letter, digit, closing bracket).
+    """
+    before = text[index - 1] if index > 0 else ""
+    after = text[index + 1] if index + 1 < len(text) else ""
+    if before.isdigit() and after.isdigit():
+        return False  # 3.5 / 0.9% / v1.2
+    if after == ".":
+        return False  # "..." ends once, at its last dot
+    if after and (after.islower() or after in _EN_DOT_CONTINUES):
+        return False  # e.g./i.e. tails, numbered ids, closing brackets
+    lowered = text[max(0, index - 12):index + 1].lower()
+    for abbreviation in _EN_ABBREVIATIONS_LOWER:
+        if not lowered.endswith(abbreviation):
+            continue
+        start = index + 1 - len(abbreviation)
+        if start == 0 or not text[start - 1].isalpha():
+            return False  # U.S. / Inc. / Mr. / e.g. ...
+    if _EN_INITIALISM_TAIL_RE.search(text[max(0, index - 16):index + 1]):
+        return False  # final dot of U.S. / U.K. / U.S.A.
+    if before.isupper() and after.isupper() and text[index + 2:index + 3] == ".":
+        return False  # internal dot of an initialism
+    if _dot_inside_web_token(text, index):
+        return False
+    return True
+
+
 def split_sentences(text: str) -> list[dict[str, Any]]:
     """Split text into sentences, keeping exact source offsets.
 
     Offsets matter: an auto-localized quote is ``snapshot[start:end]``, so it is
     a verbatim substring of the snapshot by construction.
+
+    Chinese terminators behave exactly as before.  An English "." is also a
+    terminator, except inside decimals, abbreviations, initialisms and web
+    tokens (see :func:`_is_english_terminal_dot`).
     """
     sentences: list[dict[str, Any]] = []
     length = len(text)
@@ -141,7 +255,11 @@ def split_sentences(text: str) -> list[dict[str, Any]]:
     index = 0
     while index < length:
         char = text[index]
-        if char not in TERMINATORS:
+        if char == ".":
+            if not _is_english_terminal_dot(text, index):
+                index += 1
+                continue
+        elif char not in TERMINATORS:
             index += 1
             continue
         end = index + 1
@@ -282,11 +400,6 @@ def _is_ref_heading(text: str) -> bool:
     return any(hint in lowered for hint in REF_SECTION_HINTS)
 
 
-def _clean_link_labels(text: str) -> str:
-    """[label](url) -> label so claim text reads naturally."""
-    return INLINE_LINK_LABEL_RE.sub(r"\1", text)
-
-
 def extract_references(blocks: list[dict[str, Any]]) -> dict[str, Any]:
     """Resolve numbered/ordered references and collect every URL in the report.
 
@@ -365,6 +478,43 @@ def _looks_like_year(token: str) -> bool:
     return len(digits) == 4 and 1900 <= int(digits) <= 2099
 
 
+# Compact / dotted dates are year-like for classification purposes: a date is a
+# period, not an amount, so it must not turn a sentence into a numeric fact.
+_DATE_TOKEN_RES = (
+    re.compile(r"^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])?$"),
+    re.compile(r"^(?:19|20)\d{2}[./-](?:0?[1-9]|1[0-2])(?:[./-](?:0?[1-9]|[12]\d|3[01]))?$"),
+)
+
+
+def _looks_like_date_token(token: str) -> bool:
+    """True for date tokens such as 20240115 / 2024.10 / 2024.10.31."""
+    compact = re.sub(r"\s+", "", str(token or ""))
+    return any(pattern.match(compact) for pattern in _DATE_TOKEN_RES)
+
+
+def _is_bare_amount(item: dict[str, Any]) -> bool:
+    """True for a unit-less number that is still a hard numeric fact anchor.
+
+    English reports write amounts as "495.50 billion yuan" / "638 million"; when
+    the unit word is missing or unrecognised the old classifier called the
+    sentence "opinion" and silently dropped the fact.  A decimal or an integer
+    >= 100 is treated as an amount; years and pure dates stay excluded, so
+    "2024" / "2024年" is still only a period.
+    """
+    if item.get("unit") or item.get("year_like"):
+        return False
+    token = str(item.get("value_text") or "")
+    if _looks_like_date_token(token):
+        return False
+    if "." in token:
+        return True
+    try:
+        number = float(str(item.get("value")))
+    except (TypeError, ValueError):
+        return True
+    return abs(number) >= 100
+
+
 def extract_values(sentence: str) -> list[dict[str, Any]]:
     """Return number candidates with unit and the text preceding them."""
     values: list[dict[str, Any]] = []
@@ -377,6 +527,11 @@ def extract_values(sentence: str) -> list[dict[str, Any]]:
             continue
         if not unit and _looks_like_year(token):
             unit = "年"
+        # A 4-digit token is only a *year* when it carries no other unit:
+        # ``2024 年`` is a period, but ``2024 亿元`` / ``2023 万辆`` are amounts.
+        # Treating those as years made the whole sentence look unit-less and it
+        # was silently dropped as "opinion" (or reported as fabricated).
+        year_like = _looks_like_year(token) and unit == "年"
         values.append(
             {
                 "value": canonical,
@@ -385,7 +540,7 @@ def extract_values(sentence: str) -> list[dict[str, Any]]:
                 "start": match.start(),
                 "end": match.end(),
                 "context": sentence[max(0, match.start() - 18):match.start()],
-                "year_like": _looks_like_year(token),
+                "year_like": year_like,
             }
         )
     return values
@@ -395,7 +550,12 @@ def extract_period(sentence: str) -> str | None:
     match = PERIOD_RE.search(sentence)
     if not match:
         return None
-    return re.sub(r"\s+", "", match.group(1))
+    period = re.sub(r"\s+", "", match.group(1))
+    # 2024年1—6月 / 2024年1至6月 -> one canonical form, so two sources saying
+    # the same period are not reported as a conflict over punctuation.
+    period = re.sub(r"[–—~至]", "-", period)
+    period = re.sub(r"月-", "-", period)
+    return period
 
 
 def _primary_value(values: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -449,6 +609,29 @@ def numeric_anchors(sentence: str) -> dict[str, set[str]]:
 # citation extraction per sentence
 # --------------------------------------------------------------------------
 
+def _expand_marker_group(raw: str) -> list[str]:
+    """Expand one marker group: ``1,2`` -> 1,2; ``1-3`` -> 1,2,3; ``^1`` -> 1.
+
+    ``[1-3]`` used to lose every middle marker and ``[1,2]`` kept both markers
+    but the verifier only ever looked at the first source.
+    """
+    markers: list[str] = []
+    for part in re.split(r"[,，、~]", str(raw or "")):
+        part = part.strip()
+        range_match = re.fullmatch(r"(\d{1,3})\s*[-–]\s*(\d{1,3})", part)
+        if range_match:
+            first, last = int(range_match.group(1)), int(range_match.group(2))
+            if first <= last and last - first <= 20:
+                markers.extend(str(number) for number in range(first, last + 1))
+            else:
+                markers.extend([str(first), str(last)])
+            continue
+        marker = part.lstrip("^").strip()
+        if marker:
+            markers.append(marker)
+    return markers
+
+
 def sentence_citations(sentence: str, by_marker: dict[str, str],
                        url_to_source: dict[str, str],
                        by_claim_id: dict[str, str] | None = None) -> list[dict[str, str]]:
@@ -473,10 +656,7 @@ def sentence_citations(sentence: str, by_marker: dict[str, str],
         add(match.group(1).strip() or "link", match.group(2).strip())
     for match in MARKER_RE.finditer(sentence):
         raw = match.group(1)
-        for part in re.split(r"[,，\-–]", raw):
-            marker = part.strip().lstrip("^")
-            if not marker:
-                continue
+        for marker in _expand_marker_group(raw):
             url = by_marker.get(marker) or by_marker.get("^" + marker) or ""
             if url:
                 add(marker, url)
@@ -505,6 +685,32 @@ def strip_citations(sentence: str) -> str:
     text = re.sub(r"[（(]\s*[)）]", "", text)
     text = re.sub(r"\s{2,}", " ", text)
     return text.strip(" ，,。;；、")
+
+
+def _has_claim_content(fragment: str) -> bool:
+    return bool(strip_citations(fragment).strip(" ，,。;；、:：()（）[]【】-–—"))
+
+
+def merge_citation_fragments(sentences: list[dict[str, Any]],
+                             text: str) -> list[dict[str, Any]]:
+    """Attach a citation-only fragment to the sentence before it.
+
+    Chinese academic style writes ``……营收 10 亿元。[1]`` -- the terminator
+    comes first and the marker lands in its own "sentence", so the marker used
+    to be attributed to nothing and the claim looked uncited (citation rate
+    collapsed to 0% for that style).  Extending the previous span keeps the
+    ``text[start:end] == sentence`` invariant because the gap is part of the
+    same source text.
+    """
+    merged: list[dict[str, Any]] = []
+    for sentence in sentences:
+        if merged and not _has_claim_content(sentence["text"]):
+            previous = merged[-1]
+            previous["end"] = sentence["end"]
+            previous["text"] = text[previous["start"]:previous["end"]]
+            continue
+        merged.append(dict(sentence))
+    return merged
 
 
 # --------------------------------------------------------------------------
@@ -566,6 +772,41 @@ def _prose_like(text: str, claim_text: str) -> bool:
     if claim_cjk >= 3:
         return len(re.findall(r"[\u4e00-\u9fff]", text)) >= 3
     return len(re.findall(r"[A-Za-z]", text)) >= 10
+
+
+def _latin_word_tokens(text: str) -> set[str]:
+    """Short Latin tokens that usually name a subject/entity (A, B, GDP, CoCo)."""
+    return {token.lower() for token in re.findall(r"[A-Za-z][A-Za-z0-9]{0,5}", text or "")}
+
+
+def _subject_score(claim_text: str, quote_text: str) -> float:
+    """How well the quote's Latin subject tokens match the claim's.
+
+    ``2024年A公司营收10亿元`` must not be "supported" by
+    ``2024年C公司营收10亿元``: the numbers and the CJK words are identical, so
+    character overlap cannot see the difference and only the Latin entity differs.
+    1.0 means "no conflict or cannot judge"; 0.0 means disjoint entity tokens.
+    """
+    claim_tokens = _latin_word_tokens(claim_text)
+    quote_tokens = _latin_word_tokens(quote_text)
+    if not claim_tokens or not quote_tokens:
+        return 1.0
+    return len(claim_tokens & quote_tokens) / len(claim_tokens)
+
+
+def _subject_conflict(claim_text: str, quote_text: str) -> bool:
+    """True when both sides name an entity and the names are disjoint.
+
+    Only short tokens (A/B/C, AB, 3-char codes) are treated as entity names, so
+    an acronym paraphrased into Chinese (GDP vs 国内生产总值) is not a conflict.
+    """
+    claim_tokens = _latin_word_tokens(claim_text)
+    quote_tokens = _latin_word_tokens(quote_text)
+    if not claim_tokens or not quote_tokens:
+        return False
+    if claim_tokens & quote_tokens:
+        return False
+    return all(len(token) <= 2 for token in claim_tokens)
 
 
 def locate_quote(claim_text: str, snapshot: str | None,
@@ -682,15 +923,26 @@ def locate_quote(claim_text: str, snapshot: str | None,
                             }
 
     if candidates:
-        # Highest anchor coverage first; then prefer a single sentence over a
-        # span, then the shortest quote (a tight quote is easier to audit).
-        candidates.sort(key=lambda item: (-item[0], item[2], item[1]))
+        # Highest anchor coverage first; then the candidate whose Latin entity
+        # tokens match the claim (A公司 vs C公司); then a single sentence over a
+        # span; then the shortest quote (a tight quote is easier to audit).
+        candidates.sort(
+            key=lambda item: (
+                -item[0],
+                -_subject_score(claim_text, item[3]),
+                item[2],
+                item[1],
+            )
+        )
         coverage, _length, _origin_rank, text, origin = candidates[0]
+        subject = _subject_score(claim_text, text)
         return {
             "quote": text,
             "origin": origin,
             "coverage": round(coverage, 4),
             "reason": "",
+            "subject_score": round(subject, 4),
+            "subject_mismatch": _subject_conflict(claim_text, text),
         }
     return {
         "quote": "",
@@ -749,13 +1001,17 @@ def classify_sentence(text: str, citations: list[dict[str, str]],
     strong_numbers = [
         item
         for item in values
-        if not item["year_like"] and item["unit"] and item["unit"] not in WEAK_UNITS
+        if not item["year_like"]
+        and (
+            (item["unit"] and item["unit"] not in WEAK_UNITS)
+            or _is_bare_amount(item)
+        )
     ]
     has_marker = bool(citations)
     if FORECAST_RE.search(text) and (strong_numbers or has_marker):
         return "forecast", "forecast wording; check the source actually says it"
     if strong_numbers:
-        return "fact", "contains a unit-bearing number"
+        return "fact", "contains a unit-bearing or bare numeric amount"
     if has_marker and re.search(r"\d", text):
         return "fact", "cited sentence with digits"
     if has_marker and ATTRIBUTION_RE.search(text):
@@ -785,57 +1041,118 @@ def build_claims(blocks: list[dict[str, Any]], by_marker: dict[str, str],
     counter = 0
     period_state: dict[str, str | None] = {"last": None}
 
-    def resolve_quote(text: str, cited_source: str) -> dict[str, Any]:
-        """Find the quote for one claim text: cited source first, then all."""
+    def resolve_quote(text: str, cited_sources: list[str]) -> dict[str, Any]:
+        """Find the quote for one claim text.
+
+        Every source the sentence cites is tried first (``[1,2]`` means either
+        may carry the number); only when none of them contains it does the
+        cross-source search run and flag a mis-citation.
+        """
         flags: dict[str, Any] = {}
         quote_info: dict[str, Any] = {
             "quote": "", "origin": "", "coverage": 0.0, "reason": "no source",
         }
-        target_source = cited_source
-        if cited_source:
-            quote_info = locate_quote(
-                text, snapshots.get(cited_source), indexes.get(cited_source)
-            )
+        cited_unique: list[str] = []
+        for source_id in cited_sources or []:
+            if source_id and source_id not in cited_unique:
+                cited_unique.append(source_id)
+        target_source = cited_unique[0] if cited_unique else ""
+        if cited_unique:
+            ranked: list[tuple[str, dict[str, Any]]] = []
+            for source_id in cited_unique:
+                candidate = locate_quote(
+                    text, snapshots.get(source_id), indexes.get(source_id)
+                )
+                if candidate["quote"]:
+                    ranked.append((source_id, candidate))
+            if ranked:
+                ranked.sort(
+                    key=lambda item: (
+                        -float(item[1].get("coverage") or 0.0),
+                        1 if item[1].get("subject_mismatch") else 0,
+                        cited_unique.index(item[0]),
+                    )
+                )
+                target_source, quote_info = ranked[0]
+                if target_source != cited_unique[0]:
+                    flags["cited_source_order"] = (
+                        f"number found in cited source {target_source}, "
+                        f"not in {cited_unique[0]}"
+                    )
+                if quote_info.get("subject_mismatch"):
+                    flags["quote_subject_mismatch"] = True
+                    flags["quote_subject_score"] = round(
+                        float(quote_info.get("subject_score") or 0.0), 4
+                    )
             if not quote_info["quote"]:
                 # The number is not where the report says it is.  Try to find
                 # which source actually carries it -- a mis-citation.
+                best_suggestion: tuple[str, dict[str, Any]] | None = None
                 for source_id, snapshot in snapshots.items():
-                    if source_id == cited_source:
+                    if source_id in cited_unique:
                         continue
                     candidate = locate_quote(text, snapshot, indexes.get(source_id))
-                    if candidate["quote"]:
-                        flags["citation_mismatch"] = {
-                            "cited": cited_source,
-                            "suggested": source_id,
-                            "why": "claim numbers are absent from the cited snapshot but present in another source",
-                        }
-                        flags["suggestion_quote"] = candidate["quote"]
-                        break
+                    if not candidate["quote"]:
+                        continue
+                    if candidate.get("subject_mismatch"):
+                        continue  # a different entity is not a citation fix
+                    best_suggestion = (source_id, candidate)
+                    break
+                if best_suggestion:
+                    flags["citation_mismatch"] = {
+                        "cited": cited_unique[0],
+                        "cited_all": cited_unique,
+                        "suggested": best_suggestion[0],
+                        "why": "claim numbers are absent from the cited snapshot(s) but present in another source",
+                    }
+                    flags["suggestion_quote"] = best_suggestion[1]["quote"]
         else:
             best_id, score = best_overlap_source(text, snapshots)
+            ranked = []
             for source_id, snapshot in snapshots.items():
                 candidate = locate_quote(text, snapshot, indexes.get(source_id))
                 if candidate["quote"]:
-                    target_source = source_id
-                    quote_info = candidate
-                    flags["auto_matched"] = True
-                    flags["auto_match_method"] = "numeric anchor across all sources"
-                    break
-            if not quote_info["quote"]:
+                    ranked.append((source_id, candidate))
+            if ranked:
+                # Several sources may carry the number; prefer the most complete
+                # quote, then the one whose entity matches, then the source the
+                # lexical overlap already pointed at (``best_overlap_source``
+                # used to be computed and then thrown away).
+                ranked.sort(
+                    key=lambda item: (
+                        -float(item[1].get("coverage") or 0.0),
+                        1 if item[1].get("subject_mismatch") else 0,
+                        0 if item[0] == best_id else 1,
+                        item[0],
+                    )
+                )
+                target_source, quote_info = ranked[0]
+                flags["auto_matched"] = True
+                flags["auto_match_method"] = "numeric anchor across all sources"
+                if quote_info.get("subject_mismatch"):
+                    flags["quote_subject_mismatch"] = True
+                    flags["quote_subject_score"] = round(
+                        float(quote_info.get("subject_score") or 0.0), 4
+                    )
+            else:
                 flags["uncited"] = True
                 flags["overlap_hint"] = {"source_id": best_id, "score": score}
         return {"target_source": target_source, "quote_info": quote_info, "flags": flags}
 
     def emit(claim_text: str, citations: list[dict[str, str]], block: dict[str, Any],
-             kind: str, reason: str, cited_source: str, cite_url: str,
+             kind: str, reason: str, cited_sources: list[str], cite_url: str,
              extra: dict[str, Any] | None = None) -> None:
         nonlocal counter
         if not claim_text:
             return
-        resolution = resolve_quote(claim_text, cited_source)
+        resolution = resolve_quote(claim_text, cited_sources)
         counter += 1
         values = extract_values(claim_text)
         primary = _primary_value(values)
+        cited_unique: list[str] = []
+        for source_id in cited_sources or []:
+            if source_id and source_id not in cited_unique:
+                cited_unique.append(source_id)
         audit: dict[str, Any] = {
             "sentence": claim_text,
             "line": block.get("line"),
@@ -843,7 +1160,8 @@ def build_claims(blocks: list[dict[str, Any]], by_marker: dict[str, str],
             "kind": kind,
             "kind_reason": reason,
             "citations": citations,
-            "cited_source_id": cited_source,
+            "cited_source_id": cited_unique[0] if cited_unique else None,
+            "cited_source_ids": cited_unique,
             "cited_url": cite_url,
             "anchors": sorted(numeric_anchors(claim_text)["strong"]),
         }
@@ -887,7 +1205,7 @@ def build_claims(blocks: list[dict[str, Any]], by_marker: dict[str, str],
             # splitting would create claims out of their quote cells.
             continue
         block_text = block["text"]
-        for sentence in split_sentences(block_text):
+        for sentence in merge_citation_fragments(split_sentences(block_text), block_text):
             raw = sentence["text"]
             sentence_period = extract_period(strip_citations(raw))
             if sentence_period:
@@ -901,20 +1219,21 @@ def build_claims(blocks: list[dict[str, Any]], by_marker: dict[str, str],
             claim_text = strip_citations(raw)
             if not claim_text:
                 continue
-            cited_source = ""
+            cited_sources: list[str] = []
             cite_url = ""
             for citation in citations:
-                if citation["source_id"]:
-                    cited_source = citation["source_id"]
+                source_id = citation.get("source_id") or ""
+                if source_id and source_id not in cited_sources:
+                    cited_sources.append(source_id)
+                if not cite_url and citation.get("url"):
                     cite_url = citation["url"]
-                    break
 
             if len(numeric_anchors(claim_text)["strong"]) >= 2:
                 # A report sentence that bundles several numbers often merges
                 # facts from different sentences/sources.  Accusing it of
                 # fabrication would be wrong: split it into atomic claims, as
                 # the claim-first rule requires, and verify each one.
-                whole = resolve_quote(claim_text, cited_source)
+                whole = resolve_quote(claim_text, cited_sources)
                 if not whole["quote_info"]["quote"]:
                     chunks = split_multi_fact(raw)
                     emitted = 0
@@ -923,29 +1242,57 @@ def build_claims(blocks: list[dict[str, Any]], by_marker: dict[str, str],
                             chunk_citations = sentence_citations(
                                 chunk_raw, by_marker, url_to_source, by_claim_id
                             )
-                            chunk_source = ""
+                            # The marker usually sits at the end of the sentence,
+                            # so the earlier chunks carry none.  Inherit the
+                            # parent sentence's citations instead of reporting a
+                            # false "cited number but no citation".
+                            if not chunk_citations:
+                                chunk_citations = citations
+                            chunk_sources: list[str] = []
                             chunk_url = ""
                             for citation in chunk_citations:
-                                if citation["source_id"]:
-                                    chunk_source = citation["source_id"]
+                                source_id = citation.get("source_id") or ""
+                                if source_id and source_id not in chunk_sources:
+                                    chunk_sources.append(source_id)
+                                if not chunk_url and citation.get("url"):
                                     chunk_url = citation["url"]
-                                    break
+                            if not chunk_url:
+                                chunk_url = cite_url
                             chunk_text = strip_citations(chunk_raw)
+                            if not chunk_text:
+                                continue
                             chunk_kind, chunk_reason = classify_sentence(
                                 chunk_text, chunk_citations, block["kind"]
                             )
-                            if chunk_kind in ("opinion", "meta") or not chunk_text:
-                                continue
+                            chunk_extra: dict[str, Any] = {"split_from": claim_text}
+                            if chunk_kind in ("opinion", "meta"):
+                                # Never drop a chunk silently: a chunk that
+                                # carries a strong numeric anchor IS a fact even
+                                # if the classifier disagrees (e.g. a unit the
+                                # classifier does not know).  Dropping it here
+                                # made the number disappear from the ledger with
+                                # no count and no warning.
+                                chunk_anchors = numeric_anchors(chunk_text)["strong"]
+                                if chunk_kind == "opinion" and chunk_anchors:
+                                    chunk_kind = "fact"
+                                    chunk_reason = (
+                                        "kept as fact: chunk carries numeric anchor(s) "
+                                        + ", ".join(sorted(chunk_anchors))
+                                        + " but would otherwise be classified opinion"
+                                    )
+                                    chunk_extra["split_kept_as_fact"] = True
+                                else:
+                                    continue
                             emit(
                                 chunk_text, chunk_citations, block, chunk_kind,
                                 chunk_reason + " (split from a multi-fact sentence)",
-                                chunk_source, chunk_url,
-                                {"split_from": claim_text},
+                                chunk_sources, chunk_url,
+                                chunk_extra,
                             )
                             emitted += 1
                     if emitted:
                         continue
-            emit(claim_text, citations, block, kind, reason, cited_source, cite_url)
+            emit(claim_text, citations, block, kind, reason, cited_sources, cite_url)
     return claims
 
 
@@ -1273,17 +1620,20 @@ def load_snapshots(run_dir: Path, sources: list[dict[str, Any]]) -> tuple[dict[s
 
 
 def read_report_text(report_path: Path) -> str:
-    """Read a report as text, tolerating BOM/CRLF and Office/PDF inputs."""
-    try:  # optional: docx/pdf ingestion lives in its own module
+    """Read a report as text, tolerating BOM/CRLF and Office/PDF inputs.
+
+    Everything goes through ``ingest.read_report_text`` when that module is
+    available: it owns the hardened parsers (docx/pdf limits, HTML script/style
+    state machine, mojibake rejection).  The previous local HTML branch used the
+    raw ``fetch._html_to_text`` and bypassed those protections.
+    """
+    try:  # optional: docx/pdf/html ingestion lives in its own module
         import ingest  # type: ignore
     except ImportError:
         ingest = None
-    if ingest is not None and ingest.detect_kind(report_path) in ("docx", "pdf"):
+    if ingest is not None and ingest.detect_kind(report_path) != "unknown":
         return ingest.read_report_text(report_path)
     raw = report_path.read_text(encoding="utf-8-sig", errors="replace")
-    if report_path.suffix.lower() in (".html", ".htm"):
-        text, _title = fetch_mod._html_to_text(raw)
-        return text
     return raw.replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -1310,6 +1660,12 @@ def resolve_llm(config: dict[str, Any], mode: str = "auto",
         return None, "disabled by --llm none"
     if mode not in LLM_MODES:
         return None, f"unknown --llm mode: {mode}"
+    # verification.level is a real gate (2026-11 round 3): V1 means "deterministic
+    # only".  Explicit --llm host/command/openai still wins over the config so a
+    # caller can opt in for one run.
+    level = str(((config or {}).get("verification", {}) or {}).get("level") or "V3").strip().upper()
+    if level == "V1" and mode == "auto":
+        return None, "verification.level=V1: semantic (V3) pass disabled by configuration"
     if mode == "host":
         return {"provider": "host", "model": model}, ""
     chosen = mode if mode in ("command", "openai") else (
@@ -1377,16 +1733,18 @@ def audit_report(report_path: str | Path, run_dir: str | Path,
         sources = sources + fetched
         util.write_jsonl(run_dir / "sources.jsonl", sources)
     elif wanted and not allow_fetch:
-        raise SystemExit(
+        raise CannotAudit(
             "--no-fetch was given but the run has no snapshot for: " + ", ".join(wanted[:5])
         )
 
     if not sources:
-        raise SystemExit("no sources to audit against; pass --urls or a report containing links")
+        raise CannotAudit(
+            "no sources to audit against; pass --urls or a report containing links"
+        )
 
     snapshots, snapshot_errors = load_snapshots(run_dir, sources)
     if not snapshots:
-        raise SystemExit(
+        raise CannotAudit(
             "no usable snapshots; fetch errors: "
             + json.dumps(snapshot_errors, ensure_ascii=False)[:500]
         )
@@ -1395,7 +1753,7 @@ def audit_report(report_path: str | Path, run_dir: str | Path,
     if ledger_path:
         ledger_file = Path(ledger_path)
         if not ledger_file.exists():
-            raise SystemExit(f"claim ledger not found: {ledger_file}")
+            raise CannotAudit(f"claim ledger not found: {ledger_file}")
         for row in claims_mod.load_claims(ledger_file):
             claim_id = str(row.get("claim_id") or "")
             source_id = str(row.get("source_id") or "")
@@ -1404,7 +1762,7 @@ def audit_report(report_path: str | Path, run_dir: str | Path,
 
     claims = build_claims(blocks, references["by_marker"], sources, snapshots, by_claim_id)
     if not claims:
-        raise SystemExit("no checkable claim found in the report")
+        raise CannotAudit("no checkable claim found in the report")
 
     claims_path = run_dir / "claims" / "claims.jsonl"
     manifest = util.read_json(run_dir / "manifest.json", default={}) or {}
@@ -1570,7 +1928,102 @@ def audit_report(report_path: str | Path, run_dir: str | Path,
     return summary
 
 
+def _is_research_run(run_dir: Path) -> bool:
+    """True when ``run_dir`` is a research-mode run we must not overwrite.
+
+    Audit runs are re-rendered in place on purpose (``--run`` + ``--verdicts``
+    is the documented V3 flow).  A research run, however, owns
+    ``outputs/report.md`` and its own ledger; re-auditing it in place used to
+    overwrite ``claims.verified.jsonl`` / ``verification.*`` / the manifest
+    counts, destroying the original evidence pack.
+    """
+    if not (run_dir / "outputs" / "report.md").exists():
+        return False
+    manifest = util.read_json(run_dir / "manifest.json", default={}) or {}
+    return not manifest.get("audit_report")
+
+
+def audit_exit_code(summary: dict[str, Any]) -> int:
+    """0 = nothing unsafe found, 1 = the audit ran and found problems.
+
+    This is the single gate for BOTH entry points (``vr audit`` and
+    ``python scripts/run.py audit``).  It uses the wide ``unsafe`` set
+    (not_found + contradicted + partially_supported + stale + ambiguous) plus
+    the ancillary findings, and fails when some sources never produced a
+    snapshot.  A weak-only report must fail the gate: "证据不足" is not "通过".
+    """
+    total_sources = int(summary.get("sources") or 0)
+    ok_sources = int(summary.get("sources_ok") or 0)
+    unsafe = bool(
+        summary.get("uncited_claims")
+        or summary.get("citation_mismatches")
+        or summary.get("conflicts")
+        or summary.get("failed")
+        or summary.get("weak")
+        or (total_sources and ok_sources < total_sources)
+    )
+    return 1 if unsafe else 0
+
+
+def run_audit_command(args: Any) -> int:
+    """Execute one ``audit`` invocation from an argparse namespace.
+
+    Shared by ``audit.py``'s own CLI and by ``run.py audit`` so the two entry
+    points cannot drift again (they used to disagree on the exit code).
+    """
+    config = config_mod.resolve()
+    report_path = Path(getattr(args, "report"))
+    if not report_path.exists():
+        raise CannotAudit(f"report not found: {report_path}")
+
+    urls = _read_url_file(Path(args.urls)) if getattr(args, "urls", None) else []
+
+    if getattr(args, "run", None):
+        run_dir = workspace.find_run(args.run)
+        if _is_research_run(run_dir) and not getattr(args, "in_place", False):
+            raise CannotAudit(
+                f"{run_dir} looks like a research-mode run (it has outputs/report.md). "
+                "Re-auditing it in place would overwrite its claims.verified.jsonl, "
+                "verification.* and manifest counts. Copy the run first, or pass "
+                "--in-place if overwriting it is really what you want."
+            )
+    else:
+        root = storage.resolve_output_root(
+            getattr(args, "root", None), config, ask=not getattr(args, "no_ask", False)
+        )
+        slug = util.slugify(getattr(args, "title", None) or report_path.stem)
+        run_dir = workspace.create_run(root, f"audit-{slug}", config)
+
+    summary = audit_report(
+        report_path, run_dir, config,
+        urls=urls, allow_fetch=not getattr(args, "no_fetch", False),
+        title=getattr(args, "title", None),
+        max_sources=getattr(args, "max_sources", 30),
+        ledger_path=getattr(args, "ledger", None),
+        llm_mode=getattr(args, "llm_mode", "auto"),
+        llm_provider=getattr(args, "llm_provider", None),
+        llm_command=getattr(args, "llm_command", None),
+        llm_model=getattr(args, "llm_model", None),
+        verdicts=getattr(args, "verdicts", None),
+        only_unsafe=getattr(args, "only_unsafe", False),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        print(f"audit: {summary['audit_path']}")
+        print(
+            f"claims {summary['claims']} / passed {summary['passed']}"
+            f" / weak {summary.get('weak')} / failed {summary['failed']}"
+            f" / uncited {len(summary['uncited_claims'])}"
+            f" / mismatched {len(summary['citation_mismatches'])}"
+            f" / conflicts {summary['conflicts']}"
+            f" / llm {'ran' if (summary.get('llm') or {}).get('ran') else 'skipped'}"
+        )
+    return audit_exit_code(summary)
+
+
 def main(argv: list[str] | None = None) -> int:
+    util.ensure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Audit an existing report and build an evidence pack."
     )
@@ -1583,6 +2036,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-sources", type=int, default=30)
     parser.add_argument("--ledger", default=None,
                         help="Existing claim ledger; resolves [cN] markers to its source ids.")
+    parser.add_argument("--in-place", dest="in_place", action="store_true",
+                        help="Allow overwriting a research run's verification artefacts.")
     parser.add_argument("--llm", dest="llm_mode", default="auto", choices=list(LLM_MODES),
                         help="Independent LLM pass: auto / none / command / openai / host.")
     parser.add_argument("--llm-provider", default=None, choices=["command", "openai"])
@@ -1595,60 +2050,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-ask", action="store_true")
     parser.add_argument("--json", action="store_true", help="Print the summary JSON.")
     args = parser.parse_args(argv)
-
-    config = config_mod.resolve()
-    report_path = Path(args.report)
-    if not report_path.exists():
-        raise SystemExit(f"report not found: {report_path}")
-
-    if args.run:
-        run_dir = workspace.find_run(args.run)
-    else:
-        root = storage.resolve_output_root(args.root, config, ask=not args.no_ask)
-        slug = util.slugify(args.title or report_path.stem)
-        run_dir = workspace.create_run(root, f"audit-{slug}", config)
-
-    urls: list[str] = []
-    if args.urls:
-        for row in _read_url_file(Path(args.urls)):
-            urls.append(row)
-    summary = audit_report(
-        report_path, run_dir, config,
-        urls=urls, allow_fetch=not args.no_fetch,
-        title=args.title, max_sources=args.max_sources,
-        ledger_path=args.ledger,
-        llm_mode=args.llm_mode,
-        llm_provider=args.llm_provider,
-        llm_command=args.llm_command,
-        llm_model=args.llm_model,
-        verdicts=args.verdicts,
-        only_unsafe=args.only_unsafe,
-    )
-    if args.json:
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    else:
-        print(f"audit: {summary['audit_path']}")
-        print(
-            f"claims {summary['claims']} / passed {summary['passed']}"
-            f" / weak {summary.get('weak')} / failed {summary['failed']}"
-            f" / uncited {len(summary['uncited_claims'])}"
-            f" / mismatched {len(summary['citation_mismatches'])}"
-            f" / conflicts {summary['conflicts']}"
-            f" / llm {'ran' if (summary.get('llm') or {}).get('ran') else 'skipped'}"
-        )
-    has_findings = bool(
-        summary["uncited_claims"]
-        or summary["citation_mismatches"]
-        or summary["conflicts"]
-        or summary["failed"]
-    )
-    return 1 if has_findings else 0
+    try:
+        return run_audit_command(args)
+    except CannotAudit as exc:
+        print(f"[audit] {exc}", file=sys.stderr)
+        return 2
 
 
 def _read_url_file(path: Path) -> list[str]:
     urls: list[str] = []
     if not path.exists():
-        raise SystemExit(f"urls file not found: {path}")
+        raise CannotAudit(f"urls file not found: {path}")
     text = path.read_text(encoding="utf-8").strip()
     if not text:
         return urls

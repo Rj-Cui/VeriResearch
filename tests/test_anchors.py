@@ -32,7 +32,7 @@ def make_run(root: Path, text: str = "2024年公司营收达10亿元。") -> Pat
                 "status": 200,
                 "content_hash": content_hash,
                 "snapshot_path": "snapshots/s1.md",
-                "published_at": "2026-01-01",
+                "published_at": util.now_iso(),
             }
         ],
     )
@@ -128,7 +128,14 @@ class DuplicateSourceTests(unittest.TestCase):
             second["claim_id"] = "c2"
             second["source_id"] = "s2"
             util.write_jsonl(run_dir / "claims" / "claims.jsonl", claims + [second])
-            util.write_json(run_dir / "manifest.json", {"status": "completed"})
+            anchored = {
+                str(row["source_id"]): str(row["content_hash"])
+                for row in util.read_jsonl(run_dir / "sources.jsonl")
+            }
+            util.write_json(
+                run_dir / "manifest.json",
+                {"status": "completed", "snapshot_hashes": anchored},
+            )
             summary = verify_mod.verify_all(run_dir, config_mod.load_defaults())
             self.assertEqual(summary["duplicate_sources"], {"s2": "s1"})
             verified = util.read_jsonl(run_dir / "claims" / "claims.verified.jsonl")

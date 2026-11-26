@@ -1,7 +1,7 @@
 ---
 name: veriresearch
 description: Audit an existing report or article for citation problems and produce a per-claim evidence pack (source snapshots, verdicts, cross-source conflict list). 中文：核查报告事实、逐条引用核查、找编造数字/错误引用/口径冲突、生成可复验证据包。也可用于从零做一份带证据的调研。
-version: 0.2.3
+version: 0.2.7
 license: MIT
 ---
 
@@ -80,8 +80,13 @@ This is the main product. Run it before reaching for anything else.
    Host-mode rules: the pack lists **every fact claim** by default (a
    deterministic pass cannot know which *supported* claim is actually wrong, e.g.
    a reversed "A > B"); `--only-unsafe` narrows it to save tokens at the cost of
-   recall. Verdicts are JSONL, one object per line, `claim_id` must match, and
-   only a **stricter** verdict replaces the deterministic one. For long reports,
+   recall. Verdicts are JSONL, one object per line. `claim_id` must match, and
+   **each verdict must carry the `claim_sha256` printed for that claim in
+   `pack.md`** — it binds the verdict to that claim text + quote + source.
+   Verdicts without a fingerprint, with a stale fingerprint, or for a claim that
+   is not in the pack are rejected. A file containing any invalid line is
+   rejected as a whole (`--allow-partial` opts out). Only a **stricter** verdict
+   replaces the deterministic one. For long reports,
    split the pack across subagents (e.g. 10 claims each) and merge the verdict
    files — subagents inherit your model and are isolated from the writer's
    reasoning, which keeps writer ≠ judge.
@@ -191,6 +196,21 @@ runs/<run-id>/
 - Never fetch at scale with an agent when a deterministic tool is available.
 - Never load the whole knowledge base into the prompt; retrieve relevant excerpts only.
 - Never install an agent/plugin/project without user approval and a manifest.
+
+## Evidence pack (delivery)
+
+After a run, export a portable evidence pack for hand-off and record its anchor
+outside the pack:
+
+```bash
+vr evidence export --run <run> --out pack.zip   # prints pack_root + zip_sha256
+vr evidence verify pack.zip --expect-root <pack_root>
+```
+
+Put `pack_root` (or `zip_sha256`) in the ticket / commit message / email. A pack
+that is internally consistent but was rewritten end-to-end is only detectable via
+that external anchor — never present `vr evidence verify` without one as proof
+that nothing was changed. Format and threat model: `docs/evidence-pack-v1.md`.
 
 ## Transparency / usage signal
 

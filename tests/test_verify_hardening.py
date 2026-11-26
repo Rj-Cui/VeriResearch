@@ -88,6 +88,18 @@ class RunFixture(unittest.TestCase):
     def write_run(self, claims, sources) -> None:
         util.write_jsonl(self.run_dir / "sources.jsonl", sources)
         util.write_jsonl(self.run_dir / "claims" / "claims.jsonl", claims)
+        # A real fetch writes the hash root into the manifest; without it the
+        # ledger would be self-certifying and evidence is capped at V1.
+        util.write_json(
+            self.run_dir / "manifest.json",
+            {
+                "snapshot_hashes": {
+                    str(row["source_id"]): str(row["content_hash"])
+                    for row in sources
+                    if row.get("content_hash")
+                }
+            },
+        )
 
     def verify_run(self):
         summary = verify.verify_all(self.run_dir, config_mod.load_defaults())

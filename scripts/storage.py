@@ -1,10 +1,13 @@
 """Ask where the run folder should live.
 
-Priority:
+Priority (single chain, shared with ``config.resolve_output_root``):
 1. explicit CLI --root
 2. VERIRESEARCH_OUTPUT_ROOT
-3. interactive one-question choice (default A) when stdin is a tty
-4. config output_root (see config.resolve for how that is resolved)
+3. config/local.json ``output_root``
+4. ``<repo>/runs`` when it exists
+5. config/local.json ``storage.last_root`` (what the user picked last time)
+6. ``~/VeriResearch/runs``
+plus an interactive one-question choice (default A) when stdin is a tty.
 
 In a non-interactive environment the final root is always announced on stderr so
 scripts/logs never silently write into an unexpected folder.  The last choice is
@@ -20,26 +23,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as config_mod  # noqa: E402
-import util  # noqa: E402
 
 OUTPUT_ROOT_ENV = "VERIRESEARCH_OUTPUT_ROOT"
 
 
 def _local() -> dict:
     try:
-        return util.read_json(config_mod.LOCAL_PATH, default={}) or {}
+        return config_mod.load_local()
     except (OSError, ValueError):
         return {}
 
 
 def _last_root() -> Path | None:
-    value = (_local().get("storage") or {}).get("last_root")
-    if not value:
-        return None
-    try:
-        return Path(value).expanduser()
-    except (TypeError, ValueError):
-        return None
+    """The root remembered in ``config/local.json`` (``storage.last_root``)."""
+    return config_mod.last_root(_local())
 
 
 def _remember(root: Path) -> None:

@@ -10,8 +10,10 @@ the product makes claims about:
 * **false-alarm rate** — of the correct claims (controls), how many does it
   wrongly flag?
 
-Exit code is non-zero when the measured numbers fall below the thresholds, so
-this can gate CI.
+Exit code is non-zero when the measured numbers fall below the thresholds **or**
+when the measured denominators disagree with the frozen ``meta`` block in
+``cases.json`` (so relabeling an expectation cannot silently move it between the
+recall and false-alarm denominators).  This can gate CI.
 
 Usage::
 
@@ -40,11 +42,17 @@ DEFAULT_MIN_RECALL = 0.9
 DEFAULT_MAX_FALSE_ALARM = 0.1
 
 
-def load_cases(path: Path) -> list[dict[str, Any]]:
+def load_case_file(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Return ``(meta, cases)`` from a case file; ``meta`` may be empty."""
     data = util.read_json(path, default=None)
     if not data or "cases" not in data:
         raise SystemExit(f"invalid bench case file: {path}")
-    return list(data["cases"])
+    meta = data.get("meta")
+    return (dict(meta) if isinstance(meta, dict) else {}), list(data["cases"])
+
+
+def load_cases(path: Path) -> list[dict[str, Any]]:
+    return load_case_file(path)[1]
 
 
 def build_run(root: Path, case: dict[str, Any]) -> tuple[Path, Path]:
@@ -69,7 +77,11 @@ def build_run(root: Path, case: dict[str, Any]) -> tuple[Path, Path]:
                 "snapshot_path": rel,
                 "title": source.get("title") or source_id,
                 "publisher": source.get("publisher"),
-                "published_at": source.get("published_at") or "2026-01-01",
+                # Relative to the run, never a frozen calendar date: a hardcoded
+                # date goes stale once the freshness window (18 months) passes
+                # and turns the benchmark red for reasons unrelated to code.
+                # A case may opt out of the freshness check with an explicit null.
+                "published_at": source.get("published_at", util.now_iso()),
                 "method": "bench",
             }
         )
@@ -113,17 +125,25 @@ def evaluate_case(case: dict[str, Any], claims: list[dict[str, Any]],
             allowed = [allowed]
         claim = _find_claim(claims, expectation["contains"])
         actual = str(claim.get("verdict")) if claim else None
-        ok = actual in allowed
+        check_ok = actual in allowed
         is_control = "supported" in allowed
         if is_control:
+            # A control only counts as passed when the claim is *fully*
+            # supported.  The case file may tolerate a degraded verdict
+            # (cross-language), but the project's own definition of a false
+            # alarm is "a correct claim judged unsafe", so partially_supported /
+            # stale / ambiguous / not_found / missing all count as a miss here.
             control_total += 1
-            control_ok += int(ok)
+            control_ok += int(actual == "supported")
             kind = "control"
         else:
+            # Injected errors accept any of the unsafe verdicts listed by the
+            # case (e.g. not_found or partially_supported).
             detection_total += 1
-            detection_ok += int(ok)
+            detection_ok += int(check_ok)
             kind = "detect"
-        add(kind, expectation["contains"], allowed, actual, ok, expectation.get("why", ""))
+        add(kind, expectation["contains"], allowed, actual, check_ok,
+            expectation.get("why", ""))
 
     for expectation in case.get("expect_flags") or []:
         claim = _find_claim(claims, expectation["contains"])
@@ -225,6 +245,44 @@ def run_benchmark(cases: list[dict[str, Any]], verbose: bool = False) -> dict[st
     }
 
 
+META_KEYS = (
+    "core_cases",
+    "known_limit_cases",
+    "checks",
+    "recall_denominator",
+    "false_alarm_denominator",
+    "known_limit_denominator",
+)
+
+
+def measure_meta(result: dict[str, Any]) -> dict[str, int]:
+    """Measure the counts that the ``meta`` block in ``cases.json`` freezes."""
+    known = result.get("known_limit_cases") or []
+    return {
+        "core_cases": len(result.get("core_cases") or []),
+        "known_limit_cases": len(known),
+        "checks": int(result.get("checks") or 0),
+        "recall_denominator": int(result.get("detection_total") or 0),
+        "false_alarm_denominator": int(result.get("control_total") or 0),
+        "known_limit_denominator": sum(len(case.get("checks") or []) for case in known),
+    }
+
+
+def meta_differences(meta: dict[str, Any], measured: dict[str, int]) -> list[str]:
+    """Return human-readable differences between the declared ledger and reality."""
+    differences: list[str] = []
+    for key in META_KEYS:
+        if key not in meta:
+            differences.append(
+                f"{key}: missing from cases.json meta (measured {measured[key]})"
+            )
+        elif meta[key] != measured[key]:
+            differences.append(
+                f"{key}: cases.json meta={meta[key]!r} but measured={measured[key]!r}"
+            )
+    return differences
+
+
 def _print_case(result: dict[str, Any]) -> None:
     print(f"\n[{result['id']}] {result.get('title', '')} — claims={result['claims']}")
     for check in result["checks"]:
@@ -239,18 +297,23 @@ def render_markdown(result: dict[str, Any]) -> str:
     lines = ["# 审计基准结果", ""]
     lines.append(
         f"- 核心用例：{len(result.get('core_cases') or [])} 个，检查项 {result['checks']} 个，"
-        f"失败 {result['failed_checks']} 个"
+        f"失败 {result['failed_checks']} 个（对照误报见下，按严格 supported 口径另计）"
     )
     lines.append(
         f"- **注入错误检出率（recall）：{result['recall'] * 100:.1f}%** "
         f"（{result['detection_ok']}/{result['detection_total']}）"
     )
     lines.append(
-        f"- **误报率（false alarm）：{result['false_alarm'] * 100:.1f}%** "
-        f"（{result['control_total'] - result['control_ok']}/{result['control_total']} 个对照被误判）"
+        f"- **误报率（false alarm）：{result['false_alarm'] * 100:.2f}%** "
+        f"（{result['control_total'] - result['control_ok']}/{result['control_total']} 个对照未判为 supported）"
     )
     lines.append("")
-    lines.append("| 用例 | claims | 检出/注入 | 对照通过 | 冲突 | 失败检查 |")
+    lines.append(
+        "> 对照计入误报的判据：只有判定为 `supported` 才算通过；`partially_supported`、"
+        "`stale`、`ambiguous`、`not_found` 均按项目定义计为「正确引用被误判」。"
+    )
+    lines.append("")
+    lines.append("| 用例 | claims | 检出/注入 | 对照 supported | 冲突 | 失败检查 |")
     lines.append("|---|---|---|---|---|---|")
     for case in result.get("core_cases") or result["cases"]:
         if case.get("informational"):
@@ -321,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-false-alarm", type=float, default=DEFAULT_MAX_FALSE_ALARM)
     args = parser.parse_args(argv)
 
-    cases = load_cases(Path(args.cases))
+    meta, cases = load_case_file(Path(args.cases))
     if args.case:
         wanted = set(args.case)
         cases = [case for case in cases if case["id"] in wanted]
@@ -339,6 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(markdown)
 
+    exit_code = 0
     breach = []
     if result["recall"] < args.min_recall:
         breach.append(f"recall {result['recall']:.3f} < {args.min_recall}")
@@ -346,8 +410,27 @@ def main(argv: list[str] | None = None) -> int:
         breach.append(f"false alarm {result['false_alarm']:.3f} > {args.max_false_alarm}")
     if breach:
         print("\nBENCH FAILED: " + "; ".join(breach), file=sys.stderr)
-        return 1
-    return 0
+        exit_code = 1
+
+    # A subset run (--case) intentionally does not match the whole-file ledger.
+    if not args.case:
+        measured = measure_meta(result)
+        differences = meta_differences(meta, measured)
+        if differences:
+            print(
+                "\nBENCH META MISMATCH: cases.json denominators no longer match "
+                "what was measured.",
+                file=sys.stderr,
+            )
+            for item in differences:
+                print(f"  - {item}", file=sys.stderr)
+            print(
+                "Relabeling an expectation or adding/removing a case must update "
+                "meta deliberately; the gate fails until it does.",
+                file=sys.stderr,
+            )
+            exit_code = 1
+    return exit_code
 
 
 if __name__ == "__main__":

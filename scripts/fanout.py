@@ -16,8 +16,6 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
-import shlex
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -26,6 +24,10 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import util  # noqa: E402
 import workspace  # noqa: E402
+
+# A runaway agent can print its whole transcript; 2 MB is already ~10x a long
+# research answer, and the cap bounds memory/file size for every task.
+MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 
 
 def load_tasks_from_data(data: Any) -> list[dict[str, Any]]:
@@ -52,7 +54,10 @@ def normalize_task(raw: dict[str, Any], index: int) -> dict[str, Any]:
     task.setdefault("urls", [])
     if isinstance(task["urls"], str):
         task["urls"] = [task["urls"]]
-    task.setdefault("output", f"outputs/{task['id']}.md")
+    # The default output path is derived from the task id, so a hostile id like
+    # ``../../outside`` must not escape ``outputs/``.  Slug it (the explicit
+    # ``output`` field is still checked by _resolve_output).
+    task.setdefault("output", f"outputs/{util.slugify(str(task['id']), max_len=64)}.md")
     task.setdefault("acceptance", [])
     task.setdefault("skill", None)
     task.setdefault("agent_command", None)
@@ -85,10 +90,25 @@ def build_prompt(run_id: str, task: dict[str, Any]) -> str:
     )
 
 
+def _strip_extended_prefix(path: Path) -> Path:
+    r"""Drop the Windows ``\\?\`` extended-length prefix.
+
+    ``Path.resolve()`` sometimes returns ``\\?\C:\...`` (it depends on how the
+    final path was obtained), and ``relative_to`` then fails even though both
+    paths point at the same directory.  That made the fan-out containment check
+    fail randomly (~1 in 8 runs).
+    """
+    text = str(path)
+    if text.startswith("\\\\?\\"):
+        text = text[4:]
+    return Path(text)
+
+
 def _resolve_output(run_dir: Path, output: str) -> Path:
-    path = (run_dir / output).resolve()
+    path = _strip_extended_prefix((run_dir / output).resolve())
+    root = _strip_extended_prefix(run_dir.resolve())
     try:
-        path.relative_to(run_dir.resolve())
+        path.relative_to(root)
     except ValueError as exc:
         raise SystemExit(f"output escapes run dir: {output}") from exc
     return path
@@ -101,7 +121,7 @@ def run_task(task: dict[str, Any], run_dir: Path, default_command: str | None,
         raise SystemExit(
             f"task {task['id']} has no agent_command; pass --agent-command or set task.agent_command"
         )
-    command = shlex.split(command_text) if isinstance(command_text, str) else list(command_text)
+    command = util.split_command(command_text)
     if not command:
         raise SystemExit(f"task {task['id']} has an empty agent_command")
 
@@ -115,18 +135,19 @@ def run_task(task: dict[str, Any], run_dir: Path, default_command: str | None,
     for attempt in range(1, max(0, int(retries)) + 2):
         attempts = attempt
         try:
-            proc = subprocess.run(
-                command,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-            )
+            # run_capture kills the whole process tree on timeout: a browser /
+            # Node grandchild used to outlive subprocess.run(timeout=...).
+            proc = util.run_capture(command, input_text=prompt, timeout=timeout)
         except Exception as exc:  # noqa: BLE001
             error = f"{type(exc).__name__}: {exc}"
             continue
+        stdout_bytes = len((proc.stdout or "").encode("utf-8"))
+        if stdout_bytes > MAX_OUTPUT_BYTES:
+            error = (
+                f"agent stdout is {stdout_bytes} bytes, over the "
+                f"{MAX_OUTPUT_BYTES}-byte limit; refusing oversized output"
+            )
+            break
         text = (proc.stdout or "").strip()
         if proc.returncode == 0 and text:
             text = text + "\n"

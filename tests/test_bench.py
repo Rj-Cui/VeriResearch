@@ -41,13 +41,52 @@ class BenchCaseFileTests(unittest.TestCase):
 class BenchScoreTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.result = bench.run_benchmark(bench.load_cases(CASES))
+        cls.meta, cls.cases = bench.load_case_file(CASES)
+        cls.result = bench.run_benchmark(cls.cases)
 
     def test_recall_threshold(self) -> None:
         self.assertGreaterEqual(self.result["recall"], 0.9, self.result)
 
     def test_false_alarm_threshold(self) -> None:
         self.assertLessEqual(self.result["false_alarm"], 0.1, self.result)
+
+    def test_meta_matches_measured_ledger(self) -> None:
+        # The denominators are frozen in cases.json meta.  If a verdict label is
+        # edited (e.g. an injected error gets "supported" added) the measured
+        # denominator moves and this assertion fails instead of the benchmark
+        # silently reporting 100%/0% on a different denominator.
+        measured = bench.measure_meta(self.result)
+        self.assertEqual(
+            bench.meta_differences(self.meta, measured),
+            [],
+            f"cases.json meta={self.meta!r} measured={measured!r}",
+        )
+        self.assertEqual(set(self.meta), set(bench.META_KEYS))
+
+    def test_control_passes_only_when_fully_supported(self) -> None:
+        # A control passes only when the claim is fully supported.  The
+        # cross-language case currently tolerates partially_supported (its check
+        # is "ok") but must still count as a false alarm.  No specific verdict is
+        # pinned: if the implementation improves, the metric follows the actual
+        # verdicts instead of a stale hardcoded number.
+        cross = next(
+            case for case in self.result["core_cases"] if case["id"] == "cross-language"
+        )
+        self.assertEqual(cross["control_total"], 1)
+        cross_check = next(
+            check for check in cross["checks"] if check["kind"] == "control"
+        )
+        expected_ok = 1 if cross_check["actual"] == "supported" else 0
+        self.assertEqual(cross["control_ok"], expected_ok, cross_check)
+        unsupported = sum(
+            1
+            for case in self.result["core_cases"]
+            for check in case["checks"]
+            if check["kind"] == "control" and check["actual"] != "supported"
+        )
+        self.assertEqual(
+            self.result["control_total"] - self.result["control_ok"], unsupported
+        )
 
     def test_no_core_check_fails(self) -> None:
         failures = [

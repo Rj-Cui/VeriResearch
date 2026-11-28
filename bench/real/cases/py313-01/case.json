@@ -1,0 +1,30 @@
+{
+  "case_id": "py313-01",
+  "title": "Python 3.13 发布与亮点（英文源）",
+  "domain": "英文技术文档",
+  "language": "zh+en",
+  "split": "dev",
+  "expect_conflict": false,
+  "report_generator": "claude-sonnet-4.5 (this session), 2026-11-26",
+  "note": "defect: '默认启用'（源 not enabled by default）；controls: 发布日期、PEP 703/744、移动平台",
+  "created_at": "2026-11-26",
+  "sources": [
+    {
+      "marker": "[1]",
+      "source_id": "s1",
+      "url": "https://docs.python.org/3/whatsnew/3.13.html",
+      "fetched_at": "2026-11-26T23:02:24+08:00",
+      "snapshot": "snapshots/s2.txt",
+      "snapshot_sha256": "sha256:4f2caca7508f20aa24afa610560dbd484560c1c3b3795768d426ad6906d7e8dc"
+    },
+    {
+      "marker": "[2]",
+      "source_id": "s2",
+      "url": "https://www.python.org/downloads/release/python-3130/",
+      "fetched_at": "2026-11-26T23:01:58+08:00",
+      "snapshot": "snapshots/s1.txt",
+      "snapshot_sha256": "sha256:1fd2b4820c1ee8cb89b2046c084fb4051833eee0f0fc66315cf39312be5b8eab"
+    }
+  ],
+  "hash_policy": "lf-normalised bytes"
+}

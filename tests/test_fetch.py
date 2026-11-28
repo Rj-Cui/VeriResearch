@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import fetch  # noqa: E402
-import util  # noqa: E402
 
 
 class FetchTests(unittest.TestCase):

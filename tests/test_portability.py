@@ -176,7 +176,8 @@ class ConfigResolveTests(_EnvMixin):
                     mock.patch.object(Path, "home", return_value=home):
                 os.environ.pop("VERIRESEARCH_OUTPUT_ROOT", None)
                 cfg = config_mod.resolve()
-                self.assertEqual(Path(cfg["output_root"]), home / "VeriResearch" / "runs")
+                self.assertEqual(Path(cfg["output_root"]).resolve(),
+                                 (home / "VeriResearch" / "runs").resolve())
                 self.assertNotIn("D:/VeriResearch", str(cfg["output_root"]))
                 self.assertNotIn("D:\\VeriResearch", str(cfg["output_root"]))
                 self.assertEqual(cfg["_paths"]["output_root"], str(cfg["output_root"]))

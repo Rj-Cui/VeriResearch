@@ -1,0 +1,22 @@
+{
+  "case_id": "py313-03",
+  "title": "Python 版本支持周期（时间篇）",
+  "domain": "英文技术文档",
+  "language": "zh+en",
+  "split": "dev",
+  "expect_conflict": false,
+  "report_generator": "claude-sonnet-4.5 (this session), 2026-11-26",
+  "note": "defects: bug 修复到 2030-10（表为 2026-10）、3.12 已停止安全支持（仍有 security）；controls: 3.13 security 2029-10、3.14 2026-10-09",
+  "created_at": "2026-11-26",
+  "sources": [
+    {
+      "marker": "[1]",
+      "source_id": "s1",
+      "url": "https://devguide.python.org/versions/",
+      "fetched_at": "2026-11-26T23:02:29+08:00",
+      "snapshot": "snapshots/s3.txt",
+      "snapshot_sha256": "sha256:8b472bd3eccf014ab280f2861d75591e22970f9c985bbcfae23fa24f1b6e923e"
+    }
+  ],
+  "hash_policy": "lf-normalised bytes"
+}

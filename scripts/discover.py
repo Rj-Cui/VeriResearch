@@ -22,6 +22,34 @@ USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36"
 )
 
+# A search backend response is a results page, not evidence: pulling an
+# unbounded body into memory lets one misbehaving engine hang or OOM the
+# discovery step.  1 MB is far more than any result page needs.
+_MAX_RESPONSE_BYTES = 1_000_000
+
+
+def _read_limited(response, limit: int | None = None,
+                  warnings: list[str] | None = None) -> bytes:
+    """Read at most ``limit`` bytes from a response, recording truncation."""
+    if limit is None:
+        limit = _MAX_RESPONSE_BYTES
+    data = response.read(int(limit) + 1)
+    if len(data) > int(limit):
+        data = data[: int(limit)]
+        if warnings is not None:
+            warnings.append(f"response truncated at {int(limit)} bytes")
+    return data
+
+
+def _decode_search_text(data: bytes) -> str:
+    """Decode a search response, dropping a UTF-8 BOM if the server sends one.
+
+    ``utf-8`` keeps the BOM as a U+FEFF character at the start of the text,
+    which broke first-line parsing (a BOM-prefixed URL list lost its first
+    entry and an RSS body started with a stray character).
+    """
+    return (data or b"").decode("utf-8-sig", errors="replace")
+
 
 class _ResultParser(HTMLParser):
     def __init__(self) -> None:
@@ -66,11 +94,12 @@ def _decode_ddg_url(url: str) -> str:
     return url
 
 
-def ddg_search(query: str, max_results: int = 10, timeout: int = 30) -> list[dict[str, str]]:
+def ddg_search(query: str, max_results: int = 10, timeout: int = 30,
+               warnings: list[str] | None = None) -> list[dict[str, str]]:
     url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query})
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        body = response.read().decode("utf-8", errors="replace")
+        body = _decode_search_text(_read_limited(response, warnings=warnings))
     parser = _ResultParser()
     parser.feed(body)
     results: list[dict[str, str]] = []
@@ -88,13 +117,14 @@ def ddg_search(query: str, max_results: int = 10, timeout: int = 30) -> list[dic
     return results
 
 
-def bing_rss(query: str, max_results: int = 10, timeout: int = 30) -> list[dict[str, str]]:
+def bing_rss(query: str, max_results: int = 10, timeout: int = 30,
+             warnings: list[str] | None = None) -> list[dict[str, str]]:
     url = "https://www.bing.com/search?" + urllib.parse.urlencode({
         "q": query, "format": "rss", "count": max_results,
     })
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        body = response.read()
+        body = _read_limited(response, warnings=warnings)
     root = ET.fromstring(body)
     results: list[dict[str, str]] = []
     for item in root.iter("item"):
@@ -109,7 +139,10 @@ def bing_rss(query: str, max_results: int = 10, timeout: int = 30) -> list[dict[
 
 def manual_urls(path: str | Path) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    # utf-8-sig: a BOM (common from Windows editors) is not whitespace, so
+    # ``strip()`` leaves it on the first line and the URL regex failed -- the
+    # first URL of every BOM-prefixed list was silently dropped.
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -162,19 +195,40 @@ WEAK_SEARCH_RELEVANCE = 0.5
 
 
 def search(query: str, max_results: int = 10, timeout: int = 30) -> dict[str, Any]:
-    """Run the available search backends and describe the result honestly."""
+    """Run the available search backends and describe the result honestly.
+
+    Every backend failure is aggregated into ``errors`` -- including an engine
+    that answers but yields no usable rows, which used to be silently skipped
+    while the next engine was tried.  A backend that returns rows still reports
+    the warnings of the engines tried before it, and truncation is a warning.
+    """
     errors: list[str] = []
     rows: list[dict[str, str]] = []
     engine = ""
     for name, fn in (("duckduckgo", ddg_search), ("bing-rss", bing_rss)):
+        warnings: list[str] = []
         try:
-            rows = fn(query, max_results=max_results, timeout=timeout)
+            found = fn(query, max_results=max_results, timeout=timeout,
+                       warnings=warnings)
+        except TypeError:
+            # Older/custom engine callables may not accept the warnings kwarg;
+            # never lose the whole search because of an extra keyword.
+            warnings = []
+            try:
+                found = fn(query, max_results=max_results, timeout=timeout)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{name}: {type(exc).__name__}: {exc}")
+                continue
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{name}: {type(exc).__name__}: {exc}")
             continue
-        if rows:
-            engine = name
-            break
+        errors.extend(f"{name}: {warning}" for warning in warnings)
+        if not found:
+            errors.append(f"{name}: returned no results")
+            continue
+        rows = found
+        engine = name
+        break
     relevance = query_relevance(rows, query) if rows else 0.0
     return {
         "engine": engine,
@@ -203,10 +257,21 @@ def main(argv: list[str] | None = None) -> int:
     elif args.query:
         info = search(args.query, max_results=args.max, timeout=args.timeout)
         results = info["urls"]
+        # Engine failures/warnings are data too: print them for the operator and
+        # keep them in the written payload so an engine that silently returned
+        # nothing can no longer be mistaken for "the query had no results".
         for error in info.get("errors") or []:
             print("  " + error, file=sys.stderr)
         if not results:
             print("search failed; use --manual with a URL list", file=sys.stderr)
+            payload = {
+                "query": args.query,
+                "engine": info.get("engine"),
+                "relevance": info.get("relevance"),
+                "errors": list(info.get("errors") or []),
+                "urls": [],
+            }
+            util.write_json(Path(args.out), payload)
             return 2
         if info["weak"] and not args.allow_weak_search:
             print(
@@ -221,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
                 "engine": info["engine"],
                 "relevance": info["relevance"],
                 "weak": True,
+                "errors": list(info.get("errors") or []),
                 "urls": results,
             }
             util.write_json(Path(args.out), payload)
@@ -232,15 +298,18 @@ def main(argv: list[str] | None = None) -> int:
         "query": args.query or "",
         "engine": info.get("engine"),
         "relevance": info.get("relevance"),
+        "errors": list(info.get("errors") or []),
         "urls": results,
     }
     util.write_json(Path(args.out), payload)
-    print(json.dumps({
+    summary = {
         "out": str(args.out),
         "count": len(results),
         "engine": info.get("engine"),
         "relevance": info.get("relevance"),
-    }, ensure_ascii=False, indent=2))
+        "errors": list(info.get("errors") or []),
+    }
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0 if results else 2
 
 

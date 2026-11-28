@@ -1,0 +1,346 @@
+{
+ "schema": "veriresearch.bench-real/v1",
+ "spec": "bench/real/spec.md v0.1",
+ "split": "dev",
+ "labels_mode": "gold",
+ "boundary": [
+  "dev split，不是公开榜单：6 份报告 / 约 40 条标注，95% CI 很宽。",
+  "报告由本会话模型按真实 AI 报告风格撰写，存在作者-模型同源偏差。",
+  "标注者是 AI（双人独立 + 裁决），不是人类专家；kappa 只说明内部一致性。",
+  "快照冻结于 2026-11；复验以快照 sha256 为准，来源网站随时会改。",
+  "未覆盖：stale、V3 语义层、跨语言大段引用、PDF/docx 报告。"
+ ],
+ "n_cases": 6,
+ "n_cases_skipped": 0,
+ "n_labels": 35,
+ "n_inference": 0,
+ "n_scored": 35,
+ "n_defects": 9,
+ "n_controls": 26,
+ "n_matched": 35,
+ "label_coverage": 1.0,
+ "label_coverage_scored": 1.0,
+ "unsafe_recall": 1.0,
+ "false_alarm_rate": 0.0769,
+ "exact_accuracy": 0.8571,
+ "category_metrics": {
+  "number": {
+   "n_labels": 19,
+   "n_inference": 0,
+   "n_scored": 19,
+   "n_matched": 19,
+   "n_defects": 3,
+   "n_controls": 16,
+   "counts": {
+    "defects_found": 3,
+    "controls_clean": 16,
+    "exact": 18
+   },
+   "unsafe_recall": 1.0,
+   "false_alarm_rate": 0.0,
+   "exact_accuracy": 0.9474
+  },
+  "period": {
+   "n_labels": 5,
+   "n_inference": 0,
+   "n_scored": 5,
+   "n_matched": 5,
+   "n_defects": 3,
+   "n_controls": 2,
+   "counts": {
+    "defects_found": 3,
+    "controls_clean": 2,
+    "exact": 4
+   },
+   "unsafe_recall": 1.0,
+   "false_alarm_rate": 0.0,
+   "exact_accuracy": 0.8
+  },
+  "direction": {
+   "n_labels": 1,
+   "n_inference": 0,
+   "n_scored": 1,
+   "n_matched": 1,
+   "n_defects": 1,
+   "n_controls": 0,
+   "counts": {
+    "defects_found": 1,
+    "controls_clean": 0,
+    "exact": 1
+   },
+   "unsafe_recall": 1.0,
+   "false_alarm_rate": 0.0,
+   "exact_accuracy": 1.0
+  },
+  "citation": {
+   "n_labels": 1,
+   "n_inference": 0,
+   "n_scored": 1,
+   "n_matched": 1,
+   "n_defects": 1,
+   "n_controls": 0,
+   "counts": {
+    "defects_found": 1,
+    "controls_clean": 0,
+    "exact": 1
+   },
+   "unsafe_recall": 1.0,
+   "false_alarm_rate": 0.0,
+   "exact_accuracy": 1.0
+  },
+  "scope": {
+   "n_labels": 2,
+   "n_inference": 0,
+   "n_scored": 2,
+   "n_matched": 2,
+   "n_defects": 0,
+   "n_controls": 2,
+   "counts": {
+    "defects_found": 0,
+    "controls_clean": 2,
+    "exact": 2
+   },
+   "unsafe_recall": 1.0,
+   "false_alarm_rate": 0.0,
+   "exact_accuracy": 1.0
+  },
+  "statement": {
+   "n_labels": 7,
+   "n_inference": 0,
+   "n_scored": 7,
+   "n_matched": 7,
+   "n_defects": 1,
+   "n_controls": 6,
+   "counts": {
+    "defects_found": 1,
+    "controls_clean": 4,
+    "exact": 4
+   },
+   "unsafe_recall": 1.0,
+   "false_alarm_rate": 0.3333,
+   "exact_accuracy": 0.5714
+  }
+ },
+ "per_class": {
+  "supported": {
+   "precision": 1.0,
+   "recall": 0.9231,
+   "f1": 0.96,
+   "support": 26,
+   "predicted": 24
+  },
+  "partially_supported": {
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1": 0.0,
+   "support": 0,
+   "predicted": 1
+  },
+  "contradicted": {
+   "precision": 1.0,
+   "recall": 0.3333,
+   "f1": 0.5,
+   "support": 3,
+   "predicted": 1
+  },
+  "not_found": {
+   "precision": 0.5556,
+   "recall": 0.8333,
+   "f1": 0.6667,
+   "support": 6,
+   "predicted": 9
+  }
+ },
+ "confusion_matrix": {
+  "supported": {
+   "supported": 24,
+   "partially_supported": 0,
+   "contradicted": 0,
+   "not_found": 2
+  },
+  "partially_supported": {
+   "supported": 0,
+   "partially_supported": 0,
+   "contradicted": 0,
+   "not_found": 0
+  },
+  "contradicted": {
+   "supported": 0,
+   "partially_supported": 0,
+   "contradicted": 1,
+   "not_found": 2
+  },
+  "not_found": {
+   "supported": 0,
+   "partially_supported": 1,
+   "contradicted": 0,
+   "not_found": 5
+  }
+ },
+ "conflict_case_accuracy": 1.0,
+ "n_conflict_cases": 6,
+ "counts": {
+  "matched": 35,
+  "defects_found": 9,
+  "controls_clean": 24,
+  "exact": 30,
+  "conflict_correct": 6
+ },
+ "kappa": 0.7973,
+ "kappa_n": 35,
+ "cases": [
+  {
+   "case_id": "cn-webnovel-01",
+   "claims": 8,
+   "labels": 8,
+   "matched": 8,
+   "label_coverage": 1.0,
+   "defects": 1,
+   "defects_found": 1,
+   "controls": 7,
+   "controls_clean": 7,
+   "conflict_expected": true,
+   "conflict_predicted": true,
+   "conflict_ok": true
+  },
+  {
+   "case_id": "cn-webnovel-02",
+   "claims": 8,
+   "labels": 8,
+   "matched": 8,
+   "label_coverage": 1.0,
+   "defects": 2,
+   "defects_found": 2,
+   "controls": 6,
+   "controls_clean": 6,
+   "conflict_expected": false,
+   "conflict_predicted": false,
+   "conflict_ok": true
+  },
+  {
+   "case_id": "cn-webnovel-03",
+   "claims": 6,
+   "labels": 6,
+   "matched": 6,
+   "label_coverage": 1.0,
+   "defects": 1,
+   "defects_found": 1,
+   "controls": 5,
+   "controls_clean": 5,
+   "conflict_expected": false,
+   "conflict_predicted": false,
+   "conflict_ok": true
+  },
+  {
+   "case_id": "py313-01",
+   "claims": 5,
+   "labels": 5,
+   "matched": 5,
+   "label_coverage": 1.0,
+   "defects": 1,
+   "defects_found": 1,
+   "controls": 4,
+   "controls_clean": 4,
+   "conflict_expected": false,
+   "conflict_predicted": false,
+   "conflict_ok": true
+  },
+  {
+   "case_id": "py313-02",
+   "claims": 4,
+   "labels": 4,
+   "matched": 4,
+   "label_coverage": 1.0,
+   "defects": 1,
+   "defects_found": 1,
+   "controls": 3,
+   "controls_clean": 1,
+   "conflict_expected": false,
+   "conflict_predicted": false,
+   "conflict_ok": true
+  },
+  {
+   "case_id": "py313-03",
+   "claims": 4,
+   "labels": 4,
+   "matched": 4,
+   "label_coverage": 1.0,
+   "defects": 3,
+   "defects_found": 3,
+   "controls": 1,
+   "controls_clean": 1,
+   "conflict_expected": false,
+   "conflict_predicted": false,
+   "conflict_ok": true
+  }
+ ],
+ "skipped_cases": [],
+ "unmatched_labels": [],
+ "disagreements": [
+  {
+   "label_id": "cn-webnovel-02#4",
+   "case_id": "cn-webnovel-02",
+   "sentence": "日本市场增长率高达 80%",
+   "expected": "not_found",
+   "actual": "partially_supported",
+   "matched": true,
+   "method": "exact",
+   "score": 1.0,
+   "claim_category": "number",
+   "defect_type": "number",
+   "reason": "chinanews 原文为“日本增长率高达180%”，80 与原文不符"
+  },
+  {
+   "label_id": "py313-01#4",
+   "case_id": "py313-01",
+   "sentence": "free-threaded 模式默认启用",
+   "expected": "contradicted",
+   "actual": "not_found",
+   "matched": true,
+   "method": "exact",
+   "score": 1.0,
+   "claim_category": "statement",
+   "defect_type": "statement",
+   "reason": "whatsnew 明确：experimental feature and therefore is not enabled by default"
+  },
+  {
+   "label_id": "py313-02#2",
+   "case_id": "py313-02",
+   "sentence": "free-threaded 模式需要单独的可执行文件",
+   "expected": "supported",
+   "actual": "not_found",
+   "matched": true,
+   "method": "exact",
+   "score": 1.0,
+   "claim_category": "statement",
+   "defect_type": "",
+   "reason": "whatsnew：The free-threaded mode requires a different executable"
+  },
+  {
+   "label_id": "py313-02#3",
+   "case_id": "py313-02",
+   "sentence": "解释器现在提供更友好的错误信息",
+   "expected": "supported",
+   "actual": "not_found",
+   "matched": true,
+   "method": "exact",
+   "score": 1.0,
+   "claim_category": "statement",
+   "defect_type": "",
+   "reason": "whatsnew：Improved error messages"
+  },
+  {
+   "label_id": "py313-03#4",
+   "case_id": "py313-03",
+   "sentence": "Python 3.12 已停止安全支持",
+   "expected": "contradicted",
+   "actual": "not_found",
+   "matched": true,
+   "method": "exact",
+   "score": 1.0,
+   "claim_category": "period",
+   "defect_type": "period",
+   "reason": "3.12 仍有 security 支持（到 2028-10），表中并未停止"
+  }
+ ]
+}

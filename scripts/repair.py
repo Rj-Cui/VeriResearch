@@ -32,6 +32,10 @@ Strategies accepted by :func:`apply_repairs`:
     The above plus medium-confidence ``add_scope_note`` and ``drop``.  A patch
     containing a ``text`` field (a human rewrite) is *never* applied by either
     strategy.
+
+Because a downgrade/drop does not produce evidence, ``apply_repairs`` reports
+those as ``laundered`` and keeps them in the risk-adjusted ``repaired_unsafe``
+count; the CLI only exits 0 when ``repaired_unsafe == 0``.
 """
 
 from __future__ import annotations
@@ -39,8 +43,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import re
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -204,6 +210,104 @@ def _default_config() -> dict[str, Any]:
             return config_mod.load_defaults() or {}
     except Exception:  # noqa: BLE001
         return {}
+
+
+# ---------------------------------------------------------------------------
+# candidate grounding gate (round 3)
+# ---------------------------------------------------------------------------
+#
+# A snapshot slice that merely repeats the claim's numbers is not evidence for
+# the claim: ``2024年A公司营收100亿元`` used to be "repaired" with the slice
+# ``2024年B公司营收100亿元`` and re-verified as ``supported`` (F9 laundering).
+# A candidate quote must therefore pass two independent gates before it may be
+# proposed, both built on ``util.text_overlap`` / ``util.content_chars``:
+#
+# 1. text overlap: the quote must share at least ``MIN_QUOTE_OVERLAP`` of the
+#    claim's content characters (same floor as ``verify.MIN_TEXT_OVERLAP``);
+# 2. subject: the entity/subject named by the claim must not be absent from the
+#    quote (Latin token A/B/C ... or the CJK head before 公司/集团/...).
+#
+# A candidate that passes but stays under ``LOW_OVERLAP_RISK`` is still marked
+# ``regression_risk`` so a reviewer can see why it is not a clean repair.
+MIN_QUOTE_OVERLAP = 0.45
+LOW_OVERLAP_RISK = 0.8
+SUBJECT_LATIN_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,5}")
+SUBJECT_NOUN_SUFFIXES = (
+    "公司", "集团", "企业", "银行", "大学", "研究院", "政府", "机构", "平台",
+    "部门",
+)
+SUBJECT_LEADING_NOISE = set("该本其这那各每们年月日")
+
+
+def _latin_subject_tokens(text: str) -> set[str]:
+    """Short Latin tokens that usually name an entity (A, B, GDP, CoCo)."""
+    return {token.lower() for token in SUBJECT_LATIN_RE.findall(text or "")}
+
+
+def _cjk_subject_chars(text: str) -> set[str]:
+    """Content chars of CJK named-entity heads (the part before 公司/集团/...).
+
+    Only a short window before the noun suffix is inspected, cut at the
+    previous punctuation/number, and common leading noise (该/本/年/月...) is
+    dropped.  ``2024年甲公司营收`` therefore yields ``{甲}`` while a bare
+    ``公司营收`` yields nothing (no named subject -> cannot judge).
+    """
+    chars: set[str] = set()
+    text = str(text or "")
+    for suffix in SUBJECT_NOUN_SUFFIXES:
+        cursor = 0
+        while True:
+            index = text.find(suffix, cursor)
+            if index < 0:
+                break
+            window = text[max(0, index - 6):index]
+            window = re.split(r"[，,。！？；;、\s0-9]", window)[-1]
+            window = "".join(
+                char for char in window if char not in SUBJECT_LEADING_NOISE
+            )
+            chars.update(util.content_chars(window))
+            cursor = index + len(suffix)
+    return chars
+
+
+def _subject_conflict(claim_text: str, quote_text: str) -> bool:
+    """True when the claim and the quote name disjoint subjects/entities."""
+    claim_latin = _latin_subject_tokens(claim_text)
+    quote_latin = _latin_subject_tokens(quote_text)
+    if (
+        claim_latin
+        and quote_latin
+        and not (claim_latin & quote_latin)
+        and all(len(token) <= 2 for token in claim_latin)
+    ):
+        return True
+    claim_cjk = _cjk_subject_chars(claim_text)
+    if claim_cjk and not (claim_cjk & util.content_chars(quote_text)):
+        return True
+    return False
+
+
+def _quote_grounding(claim_text: str, quote_text: str) -> tuple[bool, list[str]]:
+    """Return ``(allowed, regression_risk_reasons)`` for a proposed quote."""
+    if not str(quote_text or "").strip():
+        return False, ["空引文"]
+    overlap = util.text_overlap(claim_text, quote_text)
+    if overlap < MIN_QUOTE_OVERLAP:
+        return False, [
+            f"引文与 claim 的 content 重合 {overlap:.2f} < {MIN_QUOTE_OVERLAP}"
+        ]
+    if _subject_conflict(claim_text, quote_text):
+        return False, ["引文的主体/实体与 claim 不符（同数字不同主语）"]
+    reasons: list[str] = []
+    if overlap < LOW_OVERLAP_RISK:
+        reasons.append(f"文本重合仅 {overlap:.2f}（< {LOW_OVERLAP_RISK}）")
+    return True, reasons
+
+
+def _quote_risk(claim_text: str, quote_text: str) -> list[str]:
+    """Risk reasons for an already-gated quote (empty list = clean match)."""
+    _allowed, reasons = _quote_grounding(claim_text, quote_text)
+    return reasons
 
 
 # ---------------------------------------------------------------------------
@@ -371,6 +475,10 @@ def _locate_quote(claim_text: str, snapshot: str,
             return
         if util.meaningful_char_count(text) < MIN_QUOTE_CONTEXT:
             return
+        # Round 3: the slice must also be about the claim's own sentence
+        # (subject + wording), not merely repeat its numbers.
+        if not _quote_grounding(claim_text, text)[0]:
+            return
         too_long = 1 if len(text) > MAX_QUOTE_CHARS else 0
         candidates.append((too_long, len(text), text))
 
@@ -417,14 +525,23 @@ def _source_incident(notes: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def _candidate(kind: str, label: str, claim_patch: dict[str, Any] | None,
-               evidence: list[Any], confidence: str) -> dict[str, Any]:
-    return {
+               evidence: list[Any], confidence: str,
+               regression_risk: bool = False,
+               regression_risk_reasons: list[str] | None = None) -> dict[str, Any]:
+    row: dict[str, Any] = {
         "kind": kind,
         "label": label,
         "claim_patch": dict(claim_patch or {}),
         "evidence": [str(item) for item in evidence if str(item).strip()],
         "confidence": confidence,
+        "regression_risk": bool(regression_risk),
     }
+    reasons = [
+        str(reason) for reason in (regression_risk_reasons or []) if str(reason).strip()
+    ]
+    if reasons:
+        row["regression_risk_reasons"] = reasons
+    return row
 
 
 def _mismatch_candidate(claim: dict[str, Any], snapshots: dict[str, str],
@@ -484,7 +601,16 @@ def _mismatch_candidate(claim: dict[str, Any], snapshots: dict[str, str],
     target_snapshot = snapshots[suggested]
     suggestion_quote = str(audit.get("suggestion_quote") or "").strip()
     chosen_quote = ""
-    if _is_snapshot_substring(suggestion_quote, target_snapshot):
+    suggestion_ok = bool(suggestion_quote) and _is_snapshot_substring(
+        suggestion_quote, target_snapshot
+    )
+    if suggestion_ok and not _quote_grounding(claim_text, suggestion_quote)[0]:
+        suggestion_ok = False
+        evidence.append(
+            "audit.suggestion_quote 与 claim 的文本/主体不符（< "
+            f"{MIN_QUOTE_OVERLAP} 或主体不同），未采用"
+        )
+    if suggestion_ok:
         chosen_quote = suggestion_quote
         evidence.append("audit.suggestion_quote 是建议来源快照中的原句，直接沿用")
     elif auto_quote and _is_snapshot_substring(auto_quote, target_snapshot):
@@ -496,14 +622,22 @@ def _mismatch_candidate(claim: dict[str, Any], snapshots: dict[str, str],
             evidence.append("从建议来源快照中截取原句作为新引文")
 
     patch: dict[str, Any] = {"source_id": suggested}
+    risk_reasons: list[str] = []
     if chosen_quote:
         patch["quote"] = chosen_quote
         evidence.append("原引文不属于建议来源，已一并替换")
+        risk_reasons.extend(_quote_risk(claim_text, chosen_quote))
+    else:
+        risk_reasons.append("只改 source_id，未替换引文（引文/主体未核对）")
     confidence = "high" if chosen_quote else "medium"
     label = f"改引到实际承载该数字的来源 {suggested}"
     if chosen_quote:
         label += "，并换成该来源的原句"
-    return [_candidate("fix_source", label, patch, evidence, confidence)]
+    return [_candidate(
+        "fix_source", label, patch, evidence, confidence,
+        regression_risk=bool(risk_reasons),
+        regression_risk_reasons=risk_reasons,
+    )]
 
 
 def _replace_quote_candidate(claim: dict[str, Any], snapshots: dict[str, str],
@@ -522,8 +656,13 @@ def _replace_quote_candidate(claim: dict[str, Any], snapshots: dict[str, str],
     evidence: list[str] = []
     located = ""
     if _is_snapshot_substring(suggestion_quote, snapshot):
-        located = suggestion_quote
-        evidence.append("audit.suggestion_quote 是所引快照中的原句，可直接替换")
+        if _quote_grounding(claim_text, suggestion_quote)[0]:
+            located = suggestion_quote
+            evidence.append("audit.suggestion_quote 是所引快照中的原句，可直接替换")
+        else:
+            evidence.append(
+                "audit.suggestion_quote 与 claim 的文本/主体不符，未采用"
+            )
     if not located:
         located = _locate_quote(claim_text, snapshot)
         if not located:
@@ -535,8 +674,11 @@ def _replace_quote_candidate(claim: dict[str, Any], snapshots: dict[str, str],
         evidence.append(
             f"原引文与所引快照不匹配（quote_ratio={util.quote_ratio(quote, snapshot):.3f}）"
         )
+    risk_reasons = _quote_risk(claim_text, located)
     return [_candidate(
         "replace_quote", "换成快照中的原句引文", {"quote": located}, evidence, "high",
+        regression_risk=bool(risk_reasons),
+        regression_risk_reasons=risk_reasons,
     )]
 
 
@@ -556,6 +698,10 @@ def _downgrade_candidate(claim: dict[str, Any]) -> list[dict[str, Any]]:
         {"claim_type": "inference", "notes": "无法核实，降级为推断"},
         [reason],
         "high",
+        regression_risk=True,
+        regression_risk_reasons=[
+            "降级为 inference 没有产生新证据，unsafe 未被消除（只改变标签，需人工确认）"
+        ],
     )]
 
 
@@ -577,6 +723,10 @@ def _drop_candidate(claim: dict[str, Any],
         {},
         evidence,
         "medium",
+        regression_risk=True,
+        regression_risk_reasons=[
+            "删除 claim 不产生证据，unsafe 只是不再出现在 ledger 中（需保留 tombstone 审计）"
+        ],
     )]
 
 
@@ -613,12 +763,15 @@ def _partial_candidates(claim: dict[str, Any],
                     "口径" if missing_scope else "",
                 ) if item
             )
+            risk_reasons = _quote_risk(claim_text, located)
             return [_candidate(
                 "replace_quote",
                 f"换成同时覆盖{what}的同源原句引文",
                 {"quote": located},
                 evidence + [f"同源快照中存在同时包含数字与{what}的原句"],
                 "high",
+                regression_risk=bool(risk_reasons),
+                regression_risk_reasons=risk_reasons,
             )]
         return [_candidate(
             "add_scope_note",
@@ -631,12 +784,15 @@ def _partial_candidates(claim: dict[str, Any],
     if missing_value or missing_numbers:
         located = _locate_quote(claim_text, snapshot) if snapshot else ""
         if located:
+            risk_reasons = _quote_risk(claim_text, located)
             return [_candidate(
                 "replace_quote",
                 "换成包含该 claim 全部数字的同源原句引文",
                 {"quote": located},
                 evidence + ["同源快照中存在包含全部数字的原句"],
                 "high",
+                regression_risk=bool(risk_reasons),
+                regression_risk_reasons=risk_reasons,
             )]
     return []
 
@@ -868,6 +1024,7 @@ def _plan_markdown(plan: dict[str, Any]) -> str:
         f"- By severity: `{json.dumps(plan['by_severity'], ensure_ascii=False)}`",
         f"- By action: `{json.dumps(plan['by_action'], ensure_ascii=False)}`",
         f"- By candidate kind: `{json.dumps(plan.get('by_candidate', {}), ensure_ascii=False)}`",
+        f"- Candidates flagged `regression_risk`: {plan.get('candidate_regression_risk', 0)}",
         "",
         "| ID | Verdict | Severity | Action | Reason |",
         "|---|---|---|---|---|",
@@ -883,6 +1040,9 @@ def _plan_markdown(plan: dict[str, Any]) -> str:
         "## 改写候选",
         "",
         "> `apply` 只应用策略允许的动作；带 `text` 的人工改写候选永远不会被自动应用。",
+        "> 引文候选必须先过主体/文本重合门槛（content 重合 ≥ "
+        f"{MIN_QUOTE_OVERLAP} 且主体一致）；`regression risk` 标记表示该候选"
+        "可能只是改标签/改来源，不产生新证据。",
         "",
     ])
     for item in items:
@@ -896,10 +1056,13 @@ def _plan_markdown(plan: dict[str, Any]) -> str:
             continue
         for candidate in candidates:
             patch = json.dumps(candidate.get("claim_patch") or {}, ensure_ascii=False)
+            risk = " ⚠regression-risk" if candidate.get("regression_risk") else ""
             lines.append(
                 f"- **{candidate['kind']}**（{candidate['confidence']}）"
-                f"{candidate['label']}：`{patch[:240]}`"
+                f"{candidate['label']}{risk}：`{patch[:240]}`"
             )
+            for reason in (candidate.get("regression_risk_reasons") or [])[:2]:
+                lines.append(f"  - ⚠ {reason}")
             for evidence in (candidate.get("evidence") or [])[:2]:
                 lines.append(f"  - {evidence}")
         lines.append("")
@@ -927,18 +1090,22 @@ def build_repair_plan(run_dir: str | Path,
     by_action: dict[str, int] = {}
     by_severity: dict[str, int] = {}
     by_candidate: dict[str, int] = {}
+    candidate_regression_risk = 0
     for item in items:
         by_action[item["action"]] = by_action.get(item["action"], 0) + 1
         by_severity[item["severity"]] = by_severity.get(item["severity"], 0) + 1
         for candidate in item["candidates"]:
             kind = str(candidate["kind"])
             by_candidate[kind] = by_candidate.get(kind, 0) + 1
+            if candidate.get("regression_risk"):
+                candidate_regression_risk += 1
 
     plan: dict[str, Any] = {
         "run": str(run_dir),
         "claims": len(claims),
         "repair_items": len(items),
         "candidate_total": sum(len(item["candidates"]) for item in items),
+        "candidate_regression_risk": candidate_regression_risk,
         "by_action": by_action,
         "by_severity": by_severity,
         "by_candidate": by_candidate,
@@ -946,8 +1113,9 @@ def build_repair_plan(run_dir: str | Path,
     }
     util.write_json(run_dir / "outputs" / "repair-plan.json", plan)
     (run_dir / "outputs").mkdir(parents=True, exist_ok=True)
-    (run_dir / "outputs" / "repair-plan.md").write_text(
-        _plan_markdown(plan) + "\n", encoding="utf-8"
+    util.atomic_write_text(
+        run_dir / "outputs" / "repair-plan.md",
+        _plan_markdown(plan) + "\n",
     )
     return plan
 
@@ -974,25 +1142,37 @@ def _preserve_verification_artifacts(run_dir: Path) -> Iterator[None]:
 
     The original run's deterministic verdicts must survive a repair trial run:
     a repaired ledger is a *proposal*, not a replacement for the run's evidence.
-    Files that did not exist before are removed again on exit.
+    Files that did not exist before are removed again on exit.  Restores go
+    through the atomic writer, so an interruption cannot leave a half-written
+    ``claims.verified.jsonl`` either (a restore failure is raised, not hidden).
     """
     backups: dict[Path, bytes | None] = {}
     for parents, name in VERIFICATION_ARTIFACTS:
         path = run_dir / parents / name
         backups[path] = path.read_bytes() if path.is_file() else None
+    in_flight: BaseException | None = None
     try:
         yield
+    except BaseException as exc:  # noqa: BLE001 - restore, then re-raise verbatim
+        in_flight = exc
+        raise
     finally:
+        failures: list[str] = []
         for path, data in backups.items():
             try:
                 if data is None:
                     if path.exists():
                         path.unlink()
                 else:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(data)
-            except OSError:
-                pass
+                    util.atomic_write_bytes(path, data)
+            except OSError as exc:  # noqa: BLE001 - collected below
+                failures.append(f"{path}: {exc}")
+        if failures and in_flight is None:
+            raise RuntimeError(
+                "could not restore the original verification artifacts "
+                "(the run's evidence pack may be overwritten): "
+                + "; ".join(failures)
+            )
 
 
 def _base_claims(run_dir: Path) -> list[dict[str, Any]]:
@@ -1103,6 +1283,8 @@ def _md_cell(value: Any) -> str:
 def _render_verification_markdown(summary: dict[str, Any]) -> str:
     before = summary["before"]
     after = summary["after"]
+    laundered = int(summary.get("laundered", 0) or 0)
+    repaired_unsafe = int(summary.get("repaired_unsafe", after["unsafe"]) or 0)
     lines = [
         "# Repair Verification",
         "",
@@ -1116,11 +1298,24 @@ def _render_verification_markdown(summary: dict[str, Any]) -> str:
         f"- After: claims={after['claims']} "
         f"counts={json.dumps(after['counts'], ensure_ascii=False)} "
         f"unsafe={after['unsafe']} failed={after['failed']}",
+        f"- Repaired unsafe (risk-adjusted): {repaired_unsafe} "
+        f"(after.unsafe={after['unsafe']} + laundered={laundered})",
+        f"- Laundered (downgraded to inference / dropped): {laundered}",
         f"- Unsafe delta: {after['unsafe'] - before['unsafe']:+d}",
         "",
+    ]
+    if laundered:
+        lines.extend([
+            f"> **WARNING**: {laundered} 条原 unsafe 的 claim 被降级为 "
+            "`inference` 或直接 `drop`。这**不是**修复：没有产生新证据，"
+            f"风险计数仍为 repaired_unsafe={repaired_unsafe}，"
+            "需要人工确认后才能当作已解决。",
+            "",
+        ])
+    lines.extend([
         "| ID | Action | Kind | Before | After | Status | Reason |",
         "|---|---|---|---|---|---|---|",
-    ]
+    ])
     if summary["changes"]:
         for change in summary["changes"]:
             lines.append(
@@ -1134,11 +1329,18 @@ def _render_verification_markdown(summary: dict[str, Any]) -> str:
             )
     else:
         lines.append("| — | — | — | — | — | — | 没有需要修复的 claim |")
+    next_command = str((summary.get("repaired_ledger") or {}).get("next_command") or "")
     lines.extend([
         "",
         "> 重跑的是确定性核查。原始 `claims/claims.verified.jsonl`、"
         "`outputs/verification.json`、`outputs/verification.md` 已在 apply 结束后"
         "按字节还原，原 run 的核查结论未被覆盖。",
+        "",
+        "## 让修复结果生效（proposal -> consumer）",
+        "",
+        "`claims.repaired.jsonl` 只是**提案**，不会自动生效。用它重新核查：",
+        "",
+        f"```bash\n{next_command}\n```",
         "",
     ])
     return "\n".join(lines)
@@ -1153,6 +1355,16 @@ def apply_repairs(run_dir: str | Path, plan: dict[str, Any] | None = None,
     ``outputs/repair-verification.json`` and ``outputs/repair-verification.md``.
     A repair that makes a claim's verdict worse is rolled back and reported as
     ``rejected_regression``.  Original run artifacts are restored byte-for-byte.
+
+    The repaired ledger is **staged** and only written to its final name after
+    verification succeeds, atomically: an interrupted/crashed apply cannot leave
+    a patched-but-unverified ``claims.repaired.jsonl`` behind.
+
+    A downgrade to ``inference`` or a ``drop`` does not remove the risk, it only
+    removes the verdict from the ledger.  The summary therefore reports
+    ``laundered`` (original unsafe claims downgraded/dropped) and
+    ``repaired_unsafe`` (risk-adjusted residual: after.unsafe + laundered), and
+    the CLI exits non-zero while ``repaired_unsafe > 0``.
     """
     if strategy not in ("safest", "aggressive"):
         raise ValueError(f"unknown repair strategy: {strategy}")
@@ -1198,34 +1410,65 @@ def apply_repairs(run_dir: str | Path, plan: dict[str, Any] | None = None,
         change_by_id[claim_id]["kind"] = candidate.get("kind")
 
     repaired_path = run_dir / "claims" / "claims.repaired.jsonl"
+    staged_path = run_dir / "claims" / (
+        f".claims.repaired.staged-{os.getpid()}-{threading.get_ident()}.jsonl"
+    )
     rejected: dict[str, str] = {}
     after_rows: list[dict[str, Any]] = []
     after_summary: dict[str, Any] = {}
     import verify as verify_mod  # local import keeps plan-only use lightweight
 
-    with _preserve_verification_artifacts(run_dir):
-        util.write_jsonl(repaired_path, _build_ledger(base_claims, selected))
-        after_summary = verify_mod.verify_all(run_dir, config, claims_path=repaired_path)
-        after_rows = util.read_jsonl(run_dir / "claims" / "claims.verified.jsonl")
-        after_by_id = {
-            str(row.get("claim_id") or ""): str(row.get("verdict") or "")
-            for row in after_rows
-        }
-        for claim_id, candidate in selected.items():
-            if str(candidate.get("kind")) == "drop":
-                continue  # removing an unsupported claim cannot be a regression
-            if _is_regression(before_verdicts.get(claim_id), after_by_id.get(claim_id)):
-                rejected[claim_id] = after_by_id.get(claim_id, "unknown")
-        if rejected:
-            for claim_id in rejected:
-                selected.pop(claim_id, None)
-            util.write_jsonl(repaired_path, _build_ledger(base_claims, selected))
-            after_summary = verify_mod.verify_all(
-                run_dir, config, claims_path=repaired_path
-            )
-            after_rows = util.read_jsonl(run_dir / "claims" / "claims.verified.jsonl")
-        # The repaired ledger is delivered with its post-repair verdicts.
+    try:
+        with _preserve_verification_artifacts(run_dir):
+            # Stage first: verify_all needs a readable ledger, but the final
+            # deliverable must not appear until it passed verification.
+            staged_claims = _build_ledger(base_claims, selected)
+            util.write_jsonl(staged_path, staged_claims)
+            if staged_claims:
+                after_summary = verify_mod.verify_all(
+                    run_dir, config, claims_path=staged_path
+                )
+                after_rows = util.read_jsonl(
+                    run_dir / "claims" / "claims.verified.jsonl"
+                )
+            else:
+                # ``aggressive`` may legitimately drop every claim.  The
+                # verifier refuses an empty ledger (cannot audit), but "nothing
+                # left to verify" is a valid (laundered) repair outcome: report
+                # it explicitly instead of crashing.
+                after_summary = {
+                    "claims": 0, "counts": {}, "unsafe": 0, "failed": 0,
+                }
+                after_rows = []
+            after_by_id = {
+                str(row.get("claim_id") or ""): str(row.get("verdict") or "")
+                for row in after_rows
+            }
+            for claim_id, candidate in selected.items():
+                if str(candidate.get("kind")) == "drop":
+                    continue  # removing an unsupported claim cannot be a regression
+                if _is_regression(before_verdicts.get(claim_id), after_by_id.get(claim_id)):
+                    rejected[claim_id] = after_by_id.get(claim_id, "unknown")
+            if rejected:
+                for claim_id in rejected:
+                    selected.pop(claim_id, None)
+                util.write_jsonl(staged_path, _build_ledger(base_claims, selected))
+                after_summary = verify_mod.verify_all(
+                    run_dir, config, claims_path=staged_path
+                )
+                after_rows = util.read_jsonl(
+                    run_dir / "claims" / "claims.verified.jsonl"
+                )
+        # The repaired ledger is delivered with its post-repair verdicts; the
+        # write is atomic so an interruption leaves the old complete file (or
+        # no file), never a truncated one.
         util.write_jsonl(repaired_path, after_rows)
+    finally:
+        try:
+            if staged_path.exists():
+                staged_path.unlink()
+        except OSError:
+            pass
 
     final_by_id = {
         str(row.get("claim_id") or ""): str(row.get("verdict") or "")
@@ -1243,6 +1486,7 @@ def apply_repairs(run_dir: str | Path, plan: dict[str, Any] | None = None,
                 claim_id, "dropped" if change["status"] == "dropped" else None
             )
             change["reason"] = str(candidate.get("label") or "")
+            change["regression_risk"] = bool(candidate.get("regression_risk"))
             applied += 1
         elif claim_id in rejected:
             change["status"] = "rejected_regression"
@@ -1264,12 +1508,62 @@ def apply_repairs(run_dir: str | Path, plan: dict[str, Any] | None = None,
         change.setdefault("new_verdict", change.get("after_verdict"))
     skipped = sum(1 for change in changes if change["status"] == "skipped")
 
+    # Risk accounting: dropping/downgrading an unsafe claim removes its verdict
+    # from the ledger but does not produce evidence for it.  Such claims must not
+    # be reported as "fixed" (F10); they stay in the risk count as `laundered`.
+    laundered_claims: list[dict[str, Any]] = []
+    for claim_id in change_order:
+        candidate = selected.get(claim_id)
+        if candidate is None:
+            continue
+        kind = str(candidate.get("kind") or "")
+        if kind not in ("downgrade_to_inference", "drop"):
+            continue
+        if str(before_verdicts.get(claim_id) or "") not in UNSAFE_VERDICTS:
+            continue
+        laundered_claims.append({
+            "claim_id": claim_id,
+            "kind": kind,
+            "before_verdict": before_verdicts.get(claim_id),
+            "after_verdict": final_by_id.get(claim_id, "dropped"),
+            "label": candidate.get("label"),
+        })
+    after_unsafe_ids = sorted(
+        claim_id for claim_id, verdict in final_by_id.items()
+        if verdict in UNSAFE_VERDICTS
+    )
+    laundered = len(laundered_claims)
+    repaired_unsafe = len(after_unsafe_ids) + laundered
+
     counts = after_summary.get("counts") or {}
     after = {
         "claims": len(after_rows),
         "counts": counts,
         "unsafe": int(after_summary.get("unsafe", 0)),
         "failed": int(after_summary.get("failed", 0)),
+        "unsafe_claims": after_unsafe_ids,
+    }
+    run_ref = str(run_dir.resolve())
+    repaired_ref = str(repaired_path.resolve())
+    repaired_ledger = {
+        "path": str(repaired_path),
+        "status": "proposal",
+        "auto_applied": False,
+        "consumer": "verify --claims",
+        "next_command": (
+            f'python scripts/verify.py --run "{run_ref}" '
+            f'--claims "{repaired_ref}"'
+        ),
+        "overwrite_command": (
+            f'vr verify --run "{run_ref}" --claims "{repaired_ref}"'
+        ),
+        "warning": (
+            "claims.repaired.jsonl 只是提案，不会自动生效（不是 --use-repaired 语义）；"
+            "`python scripts/verify.py --claims` 只读该文件重新核查"
+            "（重写 claims.verified.jsonl），不改 claims.jsonl；"
+            "`vr verify --claims` 会用它覆盖 claims/claims.jsonl（现有语义），"
+            "执行前请先备份原 ledger。"
+        ),
     }
     summary: dict[str, Any] = {
         "run": str(run_dir),
@@ -1279,15 +1573,20 @@ def apply_repairs(run_dir: str | Path, plan: dict[str, Any] | None = None,
         "rejected_regression": len(rejected),
         "before": before,
         "after": after,
+        "repaired_unsafe": repaired_unsafe,
+        "laundered": laundered,
+        "laundered_claims": laundered_claims,
         "changes": changes,
         "claims_path": str(repaired_path),
+        "repaired_ledger": repaired_ledger,
         "verification_json": str(run_dir / "outputs" / "repair-verification.json"),
         "verification_md": str(run_dir / "outputs" / "repair-verification.md"),
     }
     util.write_json(run_dir / "outputs" / "repair-verification.json", summary)
     (run_dir / "outputs").mkdir(parents=True, exist_ok=True)
-    (run_dir / "outputs" / "repair-verification.md").write_text(
-        _render_verification_markdown(summary) + "\n", encoding="utf-8"
+    util.atomic_write_text(
+        run_dir / "outputs" / "repair-verification.md",
+        _render_verification_markdown(summary) + "\n",
     )
     return summary
 
@@ -1344,6 +1643,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
             before, after = result["before"], result["after"]
+            laundered = int(result.get("laundered", 0) or 0)
+            repaired_unsafe = int(
+                result.get("repaired_unsafe", after.get("unsafe", 0)) or 0
+            )
             print(f"strategy: {result['strategy']}")
             print(
                 f"applied: {result['applied']} / skipped: {result['skipped']} "
@@ -1354,15 +1657,40 @@ def main(argv: list[str] | None = None) -> int:
                 f"(counts {json.dumps(before['counts'], ensure_ascii=False)} -> "
                 f"{json.dumps(after['counts'], ensure_ascii=False)})"
             )
+            print(
+                f"repaired_unsafe: {repaired_unsafe} "
+                f"(after.unsafe={after['unsafe']} + laundered={laundered})"
+            )
+            if laundered:
+                print(
+                    f"WARNING: laundered={laundered} —— 这些原 unsafe 的 claim 只是被"
+                    "降级为 inference 或直接 drop，没有产生新证据，不能当作已修复；"
+                    f"repaired_unsafe={repaired_unsafe}，需要人工确认。"
+                )
+                for claim in result.get("laundered_claims") or []:
+                    print(
+                        f"  - {claim.get('claim_id')}: {claim.get('kind')} "
+                        f"({claim.get('before_verdict')} -> "
+                        f"{claim.get('after_verdict')})"
+                    )
             print(f"repaired claims: {result['claims_path']}")
             print(f"verification: {result['verification_md']}")
-        return 0 if result["after"].get("unsafe", 0) == 0 else 1
+            ledger = result.get("repaired_ledger") or {}
+            if ledger.get("next_command"):
+                print(f"next (proposal -> consumer): {ledger['next_command']}")
+            if ledger.get("warning"):
+                print(f"note: {ledger['warning']}")
+        return 0 if int(result.get("repaired_unsafe", 0) or 0) == 0 else 1
 
     if args.json:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
     else:
         print(f"repair items: {plan['repair_items']}")
         print(f"candidates: {plan.get('candidate_total', 0)}")
+        print(
+            "candidates with regression risk: "
+            f"{plan.get('candidate_regression_risk', 0)}"
+        )
         print(f"by action: {json.dumps(plan['by_action'], ensure_ascii=False)}")
         print(f"by candidate: {json.dumps(plan.get('by_candidate', {}), ensure_ascii=False)}")
         print(f"plan: {run_dir / 'outputs' / 'repair-plan.md'}")

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "veriresearch"
-version = "0.2.3"
+version = "0.3.2"
 description = "Verifiable, claim-by-claim fact checking for research reports (local-first)."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -33,5 +33,14 @@ ignore = ["E501"]
 vr = "scripts.cli:main"
 veriresearch = "scripts.cli:main"
 
+# Data shipped next to the package (a non-editable install must keep working):
+# config/default.json is the loader's first choice and schemas/ documents the
+# ledger formats.  scripts/config.py also embeds DEFAULT_CONFIG as a fallback,
+# so an install that lost these files degrades instead of returning {}.
 [tool.setuptools]
 packages = ["scripts"]
+
+[tool.setuptools.data-files]
+"share/veriresearch/config" = ["config/default.json"]
+"share/veriresearch/config/gates" = ["config/gates/*.json"]
+"share/veriresearch/schemas" = ["schemas/*.json"]

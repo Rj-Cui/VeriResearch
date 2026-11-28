@@ -1,0 +1,22 @@
+{
+  "case_id": "py313-02",
+  "title": "Python 3.13 性能与行为（夸大篇）",
+  "domain": "英文技术文档",
+  "language": "zh+en",
+  "split": "dev",
+  "expect_conflict": false,
+  "report_generator": "claude-sonnet-4.5 (this session), 2026-11-26",
+  "note": "defect: 5 倍性能（源无此数）；controls: 单独可执行文件、错误信息、locals() 语义",
+  "created_at": "2026-11-26",
+  "sources": [
+    {
+      "marker": "[1]",
+      "source_id": "s1",
+      "url": "https://docs.python.org/3/whatsnew/3.13.html",
+      "fetched_at": "2026-11-26T23:02:24+08:00",
+      "snapshot": "snapshots/s2.txt",
+      "snapshot_sha256": "sha256:4f2caca7508f20aa24afa610560dbd484560c1c3b3795768d426ad6906d7e8dc"
+    }
+  ],
+  "hash_policy": "lf-normalised bytes"
+}

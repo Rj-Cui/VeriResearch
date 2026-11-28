@@ -1,6 +1,14 @@
 {
   "version": 1,
-  "note": "Offline audit benchmark. Each case ships its own snapshots, so no network is required and the score is reproducible. 'expect' entries with verdict != supported count as injected errors (recall); entries expecting supported are controls (false-alarm denominator).",
+  "note": "Offline audit benchmark. Each case ships its own snapshots, so no network is required and the score is reproducible. 'expect' entries with verdict != supported count as injected errors (recall); entries expecting supported are controls (false-alarm denominator). A control only passes when the claim is fully 'supported': any weaker verdict is a false alarm by the project's own definition. 'meta' is the frozen denominator ledger; scripts/bench.py re-measures it and exits non-zero when they disagree, so relabeling an expectation cannot silently move it between the recall and false-alarm denominators.",
+  "meta": {
+    "core_cases": 9,
+    "known_limit_cases": 6,
+    "checks": 39,
+    "recall_denominator": 11,
+    "false_alarm_denominator": 16,
+    "known_limit_denominator": 6
+  },
   "cases": [
     {
       "id": "market-three-scopes",
@@ -333,7 +341,7 @@
             "supported",
             "partially_supported"
           ],
-          "why": "cross-language claim must not be auto-failed"
+          "why": "cross-language claim must not be auto-failed; it is currently partially_supported, which counts as a false alarm (documented gap)"
         }
       ]
     },

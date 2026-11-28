@@ -116,8 +116,17 @@ vr verify-host --run <id> --verdicts runs/<id>/llm-verification/host/verdicts.js
 - 复核包默认列出**全部事实 claim**（确定性层无法知道哪条 supported 其实是错的，
   例如把「A 高于 B」写反）；`--only-unsafe` 只收不确定项，省 token 但会漏。
 - `claim_id` 必须对得上；判定比确定性更**严格**才生效，更宽松的会被忽略并记录原因。
-- 缺失的 claim 保留确定性结论并标 `llm_verdict=skipped`。
+- **每条 verdict 必须带 `claim_sha256`**（在 `pack.md` 对应 claim 的指纹行里，`jobs.json`
+  也有）：它把判定绑定到"这一版 claim 文本 + 引文 + 来源"。缺指纹、指纹不匹配、或 claim
+  不在包里（跨 run / 旧包 / `--only-unsafe` 之外的 claim）都会被拒绝。
+- **坏行整体拒绝**：`verdicts.jsonl` 里只要有一行 JSON 坏 / verdict 非法 / claim_id 未知 /
+  重复 claim_id，整份文件不会被应用（退出码非零，不改任何 ledger）；确实要部分应用时加
+  `--allow-partial`（`merge_host_verdicts(..., allow_partial=True)`）。
+- 缺失的 claim 保留确定性结论并标 `llm_verdict=skipped`（不覆盖原来的 `checked_by`）。
+- **多子代理逐个回填会累积**：先合并 A 的判定，再合并 B 时 A 的判定保留（以
+  `claims.llm-verified.jsonl` 为基线），不会互相覆盖。
 - 子代理与写作者上下文隔离，满足 writer ≠ judge。
+- 快照哈希/锚定在回填时失效 → 该条不授予 V3，证据级降 V1 并提示 `re-run verify`。
 
 **外部模式（有 key/CLI 时）**：
 
@@ -140,6 +149,48 @@ python scripts/repair.py --run <id> --apply safest    # 应用安全候选并自
 `--apply` 只写 `claims/claims.repaired.jsonl`，**不会覆盖**你的原始 ledger，也不会自动改写
 报告正文；应用后如果某条判定变差会自动回滚该条。
 
+### 真实报告基准（dev split）
+
+```bash
+vr bench-real --cases-dir bench/real/cases --labels gold          # 表格
+vr bench-real --cases-dir bench/real/cases --labels gold --json   # 机器可读
+```
+
+- 6 份真实写法报告 × 35 条双人标注（κ=0.797），引用真实网页快照，离线可跑。
+- 首跑：`unsafe_recall 0.778 (7/9)`、`false_alarm 0.154 (4/26)`、冲突 6/6、数字类检出 3/3；
+  期间类 1/3、无数值陈述误报 2/6 —— **这是 dev split，不能当公开准确率**。
+- 规范/限制/已知缺口：[`bench/real/spec.md`](bench/real/spec.md)｜结果与复现：[`bench/real/RESULTS.md`](bench/real/RESULTS.md)。
+
+### 发布门禁（`vr gate`，CI/宿主）
+
+```bash
+vr gate --run <run> --profile research                       # 绝对阈值
+vr gate --run <run> --baseline .github/audit-baseline.json   # 增量：只拦新增/变差
+vr gate --run <run> --mode host                              # 宿主用：一行 JSON
+```
+
+- 退出码：0 可发布 / 1 阻止 / 2 无法评估（数据缺失不会静默放行）。
+- profile：`research`（未证实 ≤30%）、`due-diligence`（≤15%）、`compliance`（=0，冲突/未引用/V1 都拦）。
+- **增量基线**是能进 CI 的关键：历史遗留问题只告警，PR 只对"新增问题/回归"红灯。
+- 模板：[`docs/CI-GATE.md`](docs/CI-GATE.md) · [`examples/ci/audit-gate.yml`](examples/ci/audit-gate.yml)
+  · [`.github/actions/audit-gate/action.yml`](.github/actions/audit-gate/action.yml) · [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml)。
+
+### 证据包：导出 / 离线验包 / 包外锚
+
+```bash
+vr evidence root   --run <id>                     # 证据根 pack_root
+vr evidence export --run <id> --out pack.zip      # 确定性 zip（同一 run 两次导出字节一致）
+vr evidence verify pack.zip                       # 离线验包：0=通过 1=不一致 2=无法验证
+vr evidence verify pack.zip --expect-root sha256:…   # 用包外锚校验
+vr evidence anchor pack.zip                       # 打印一行可粘贴的锚（写进 git commit/工单/邮件）
+```
+
+- 验证链：快照实际哈希 vs ledger `content_hash` → `sources_sha256` vs manifest → manifest 锚 vs ledger →
+  包根哈希 → zip 内 `PACK.json` 逐文件 sha256。任何一项不一致即 rc=1。
+- **包外锚**：把 `pack_root`（或 `zip_sha256`）记录到**包外**，就能识破"快照 + ledger + manifest
+  一起自洽重写"的整包伪造——实测：只验包内 rc=0，带 `--expect-root` rc=1（anchor-mismatch）。
+- 规范与威胁模型：[`docs/evidence-pack-v1.md`](docs/evidence-pack-v1.md)。
+
 ### 核查 VeriResearch 自己生成的报告
 
 VeriResearch 的报告用 `[cN]` 标记引用 claim。核查它时用 `--ledger` 把 `[cN]` 映射回来源：
@@ -149,6 +200,10 @@ vr audit --report runs/<id>/outputs/report.md \
   --run runs/<id> --no-fetch \
   --ledger runs/<id>/claims/claims.jsonl
 ```
+
+> 研究模式的 run 自带 `outputs/report.md` 和它的 `claims.verified.jsonl` / `verification.*`。
+> 直接 `--run` 复跑会覆写这些证据文件，所以默认会被拒绝（退出码 2）；先复制一份 run，
+> 或确实要就地重查时显式加 `--in-place`。
 
 ### 从零做一份带证据的调研（辅助入口）
 
@@ -180,7 +235,7 @@ vr run --slug demo --urls urls.txt --claims claims.jsonl --title "Demo"
 | 口径是否冲突 | `outputs/conflicts.md` | ✅ | 同单位 + 同期间 + 同名指标 + 不同数值 + 不同来源 |
 | 统计口径词 | `partially_supported` + note | ✅ | 来源限定「规模以上 / 重点平台 / 上市公司」，断言却没写 |
 | 四舍五入的引用 | `partially_supported` + note | ✅ 近似告警 | `12.35` 写成 `约 12.4` → 找出最近数字并标注差异，不当作精确支持 |
-| 引文是否逐字 | `quote_match` = `exact`/`fuzzy`/`none` | ✅ | 引文由程序从快照切片，`exact` 是构造结果 |
+| 引文是否逐字 | `quote_match` = `exact`/`fuzzy`/`none` | ✅ | 引文由程序从快照切片，`exact` 是构造结果；`fuzzy`（≥0.9 但不是连续子串）只算证据不足，**不判 supported** |
 | 快照是否被改过 | `snapshot_hash_verified` | ✅ | sha256 重算 |
 | 语义是否真的支持 | `evidence_level` = V3 | ❌ 需 LLM | 独立 LLM 复核，读不到报告与作者推理 |
 
@@ -202,7 +257,7 @@ python scripts/bench.py          # 或：vr bench
 | 指标 | 实测 | 说明 |
 |---|---|---|
 | 注入错误检出率 | **11/11（100%）** | 编造数字 / 张冠李戴 / 方向反转 / 单位期间错配 / 无引用 / 口径冲突 |
-| 误报率 | **0/16（0%）** | 16 个正确引用对照 |
+| 误报率 | **1/16（6.25%）** | 16 个正确引用对照中 15 个判为 supported；跨语言 1 条降级为 partially_supported，按定义计入误报 |
 | 已知能力边界 | 4/6 达到期望 | 剩下 2 个（四舍五入、比较级方向）由 V3 语义复核兜底，见 [`bench/RESULTS-semantic.md`](bench/RESULTS-semantic.md) |
 
 **必须说清楚**：核心用例由项目作者编写、只有 9 个，只能证明「实现没有明显退化」，
@@ -230,7 +285,9 @@ runs/<timestamp>-<slug>/
   logs/ self-check/ sources/
 ```
 
-退出码（可做 CI / 发布前门禁）：`0` 没问题；`1` 发现未引用/张冠李戴/编造/冲突；`2` 无法核查。
+退出码（可做 CI / 发布前门禁；`vr audit`、`python scripts/audit.py`、`python scripts/run.py audit` 三处一致）：
+`0` 没有不安全结论；`1` 发现问题（未引用 / 张冠李戴 / 编造 / 方向反转 / 跨源冲突 / 证据不足
+`partially_supported` / 部分来源缺失）；`2` 无法核查（报告不存在、无来源、无可用快照、参数错误）。
 
 ## 宿主形态：skill + CLI
 
@@ -300,7 +357,7 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch 
 ## 工程与 CI
 
 - 核心零第三方依赖（只用标准库）；`scrapling`（抓取后端）与 `pypdf`（PDF）都是可选。
-- 单元测试：`python -m unittest discover -s tests`（200 条，不联网）。
+- 单元测试：`python -m unittest discover -s tests`（694 条，不联网）。
 - 基准门禁：`python scripts/bench.py`（recall / false alarm 低于阈值即非零退出）。
 - CI：`.github/workflows/ci.yml` 在 Ubuntu + Windows × Python 3.10–3.13 上跑测试与基准，
   并验证基准可复现（跑两次结果必须一致）。

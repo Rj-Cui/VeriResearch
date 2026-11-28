@@ -54,5 +54,15 @@
   "budgets": {
     "max_main_calls": 50,
     "max_run_minutes": 10
-  }
+  },
+  "_reserved": [
+    "language",
+    "source_policy",
+    "max_sources",
+    "verification.independent",
+    "fetch.save_html",
+    "skills",
+    "budgets"
+  ],
+  "_reserved_note": "保留未接线：这些键目前不会改变行为（仅占位/默认值归一化）。接线前请同时更新 config/default.json、本常量和测试。"
 }

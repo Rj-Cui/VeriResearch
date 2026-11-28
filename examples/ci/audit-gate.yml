@@ -1,0 +1,56 @@
+# Example: run VeriResearch on a changed report and gate the change in CI.
+#
+# Copy to .github/workflows/audit-gate.yml and adapt the report path.
+# Offline: the audit fetches sources once in CI; the gate itself is offline.
+name: report-audit-gate
+
+on:
+  pull_request:
+    paths:
+      - "reports/**"
+      - ".github/audit-baseline.json"
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Audit the report (produces the run directory)
+        run: |
+          # `|| true`: audit's exit code is the report verdict, the gate decides
+          # whether THIS CHANGE may ship (incremental, baseline-aware).
+          vr audit --report reports/current.md --root runs --llm none || true
+          RUN=$(ls -dt runs/*/ | head -1)
+          echo "RUN=$RUN" >> "$GITHUB_ENV"
+
+      - name: Gate (incremental vs committed baseline)
+        uses: ./.github/actions/audit-gate
+        with:
+          run-dir: ${{ env.RUN }}
+          profile: research
+          baseline: .github/audit-baseline.json
+
+      - name: Upload evidence pack
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-pack
+          path: |
+            ${{ env.RUN }}/outputs/
+            ${{ env.RUN }}/claims/
+          retention-days: 30
+
+      # Refresh the baseline only on the main branch (never in a PR):
+      # - name: Refresh baseline
+      #   if: github.ref == 'refs/heads/main'
+      #   run: vr gate --run "$RUN" --write-baseline .github/audit-baseline.json --mode warn

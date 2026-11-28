@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shlex
+import signal
+import subprocess
+import sys
+import threading
 import unicodedata
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -32,17 +38,54 @@ def slugify(text: str, max_len: int = 48) -> str:
     return (text[:max_len].strip("-") or "run")
 
 
-def safe_filename(text: str, max_len: int = 80) -> str:
-    text = unicodedata.normalize("NFKC", text or "").strip()
-    text = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", text)
-    text = re.sub(r"\s+", " ", text).strip(" .")
-    return (text[:max_len].rstrip(" .") or "file")
+def ensure_utf8_stdio() -> None:
+    """Make stdout/stderr never crash on a non-UTF-8 console (Windows cp1252).
+
+    The CLI prints Chinese status lines; on an en-US Windows runner (or a
+    redirected pipe with the ANSI code page) ``print`` raised
+    ``UnicodeEncodeError`` and killed ``doctor``/tests.  ``errors="replace"``
+    keeps the command usable and only degrades the glyphs.
+    """
+    for stream in (getattr(sys, "stdout", None), getattr(sys, "stderr", None)):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Write a file atomically (temp file in the same directory + os.replace).
+
+    A crash or a concurrent reader never sees a half-written ledger; the old
+    ``path.write_text`` could truncate ``sources.jsonl`` / ``claims.jsonl``
+    mid-write and silently corrupt the evidence pack.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
+    try:
+        with open(temp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        try:
+            if temp.exists():
+                temp.unlink()
+        except OSError:
+            pass
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    atomic_write_bytes(path, str(text).encode("utf-8"))
 
 
 def write_json(path: Path, data: Any) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def read_json(path: Path, default: Any = None) -> Any:
@@ -54,11 +97,8 @@ def read_json(path: Path, default: Any = None) -> Any:
 
 
 def write_jsonl(path: Path, rows: Iterable[dict]) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as fh:
-        for row in rows:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    lines = [json.dumps(row, ensure_ascii=False) + "\n" for row in rows]
+    atomic_write_text(path, "".join(lines))
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -100,13 +140,90 @@ def compact_text(text: str) -> str:
     return text
 
 
+# Fuzzy-match guard (2026-11 audit P2).  ``quote_ratio`` must not be a DoS
+# vector: the old fallback slid a window ONE character at a time over the whole
+# snapshot, so a 1.3 MB snapshot with a 10-character quote cost 6-15 s
+# (measured 13.0 s on this machine).  Exact substring matching (``q in t``) stays
+# first and unbounded-free; only the fuzzy fallback is bounded.  The bound is a
+# deterministic candidate count (no clock), so the same input always yields the
+# same ratio on every machine.
+_LARGE_SNAPSHOT_CHARS = 100_000  # above this, never scan every position
+_MAX_FUZZY_WINDOWS = 2000        # SequenceMatcher calls in the fuzzy fallback
+_MAX_FUZZY_WORK_CHARS = 2_000_000  # window chars compared in one fuzzy call
+_MAX_FUZZY_WINDOW_CHARS = 50_000  # quote longer than this: score the whole text once
+_ANCHOR_GRAM_CHARS = 6           # a run this long is likely verbatim even in a rewrite
+_ANCHOR_HITS_PER_GRAM = 8        # cap ``str.find`` hits per anchor gram
+
+
+def _fuzzy_ratio_bounded(q: str, t: str) -> float:
+    """Best SequenceMatcher ratio over a bounded candidate set.
+
+    Exact substring matching has already failed, so the quote is a near-match or
+    absent.  Candidates are (1) anchor-aligned windows: an exact 6-char run from
+    the quote is located in the snapshot and the window is aligned to that run
+    (this is what finds a near-verbatim quote inside a huge page) and (2) a
+    uniform deterministic sample of the remaining positions.  The count is
+    capped, so the cost no longer grows linearly with snapshot size.
+    """
+    window = len(q)
+    last = len(t) - window
+    if last < 0:
+        return SequenceMatcher(None, q, t).ratio()
+    # Budget by characters compared, not only by window count: a 40 k-char quote
+    # would otherwise still allow 2000 expensive SequenceMatcher calls.
+    limit = max(4, min(_MAX_FUZZY_WINDOWS, _MAX_FUZZY_WORK_CHARS // max(1, window)))
+    starts: list[int] = []
+    seen: set[int] = set()
+
+    def add(start: int) -> None:
+        start = 0 if start < 0 else last if start > last else start
+        if start not in seen:
+            seen.add(start)
+            starts.append(start)
+
+    gram = min(_ANCHOR_GRAM_CHARS, window)
+    if window > gram:
+        # At most 8 evenly spread anchor grams; a single edited digit kills only
+        # the grams that overlap it.
+        offsets = sorted({index * (window - gram) // 7 for index in range(8)})
+    else:
+        offsets = [0]
+    for offset in offsets:
+        needle = q[offset : offset + gram]
+        if not needle:
+            continue
+        pos = t.find(needle)
+        hits = 0
+        while pos != -1 and hits < _ANCHOR_HITS_PER_GRAM:
+            add(pos - offset)
+            hits += 1
+            pos = t.find(needle, pos + 1)
+
+    remaining = limit - len(starts)
+    if remaining > 0:
+        step = max(1, (last + 1) // remaining)
+        for start in range(0, last + 1, step):
+            if len(starts) >= limit:
+                break
+            add(start)
+
+    best = 0.0
+    for start in starts[:limit]:
+        ratio = SequenceMatcher(None, q, t[start : start + window]).ratio()
+        if ratio > best:
+            best = ratio
+            if best >= 0.995:
+                break
+    return best
+
+
 def quote_ratio(quote: str, snapshot: str) -> float:
     """Return 0..1: how well the quote appears in the snapshot.
 
-    Exact normalized substring => 1.0. Otherwise slide a window over the
-    snapshot and take the best SequenceMatcher ratio. This is intentionally
-    deterministic and dependency-free; an LLM verifier can add semantic checks
-    later.
+    Exact normalized substring => 1.0 (checked first and never degraded).
+    Otherwise slide a window over the snapshot and take the best
+    SequenceMatcher ratio. This is intentionally deterministic and
+    dependency-free; an LLM verifier can add semantic checks later.
     """
     q = compact_text(quote)
     t = compact_text(snapshot)
@@ -117,10 +234,21 @@ def quote_ratio(quote: str, snapshot: str) -> float:
     if len(q) > len(t):
         return SequenceMatcher(None, q, t).ratio()
 
-    best = 0.0
     window = len(q)
     step = max(1, window // 12)
-    # Limit work on very large snapshots: sample windows.
+    windows = (len(t) - window) // step + 1
+    # Before the guard, ``windows`` was proportional to the snapshot length for
+    # short quotes (1.3 M windows => 13 s).  The bounded path keeps a quote-sized
+    # score but evaluates a fixed number of candidates.
+    if window > _MAX_FUZZY_WINDOW_CHARS:
+        # A quote this long is not a citation window; scoring it window-by-window
+        # cannot be bounded, so compare the whole text once (the old code did
+        # many such comparisons, so this is strictly cheaper).
+        return SequenceMatcher(None, q, t).ratio()
+    if windows > _MAX_FUZZY_WINDOWS or len(t) > _LARGE_SNAPSHOT_CHARS:
+        return round(_fuzzy_ratio_bounded(q, t), 4)
+
+    best = 0.0
     for start in range(0, len(t) - window + 1, step):
         ratio = SequenceMatcher(None, q, t[start : start + window]).ratio()
         if ratio > best:
@@ -177,6 +305,107 @@ def missing_numbers(claim_text: Any, quote: Any) -> list[str]:
     return sorted(missing)
 
 
+# ---------------------------------------------------------------------------
+# Dates: normalise 2024年10月7日 / 2024-10-07 / October 7, 2024 / Oct. 7, 2024
+# ---------------------------------------------------------------------------
+_EN_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+    "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
+    "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+_MONTH_ALT = "|".join(sorted(_EN_MONTHS, key=len, reverse=True))
+_ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)")
+_CN_DATE_RE = re.compile(
+    r"(?<!\d)(\d{4})\s*年\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?"
+)
+_CN_YEAR_RE = re.compile(r"(?<!\d)(\d{4})\s*年(?!\s*\d{1,2}\s*月)")
+_EN_MONTH_FIRST_RE = re.compile(
+    rf"(?i)\b({_MONTH_ALT})[a-z]*\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s*(\d{{4}})\b"
+)
+_EN_DAY_FIRST_RE = re.compile(
+    rf"(?i)\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_ALT})[a-z]*\.?\s+(\d{{4}})\b"
+)
+
+
+def extract_dates(text: Any) -> list[tuple[int, int | None, int | None]]:
+    """Return ``(year, month, day)`` triples found in text (month/day optional).
+
+    Handles Chinese (``2024年10月7日`` / ``2024年``), ISO (``2024-10-07``) and
+    English (``October 7, 2024`` / ``Oct. 7, 2024`` / ``7 Oct 2024``) forms so a
+    cross-language claim/quote pair can be compared deterministically.
+    """
+    raw = str(text or "")
+    found: set[tuple[int, int | None, int | None]] = set()
+    for match in _ISO_DATE_RE.finditer(raw):
+        found.add((int(match.group(1)), int(match.group(2)), int(match.group(3))))
+    for match in _CN_DATE_RE.finditer(raw):
+        month = int(match.group(2))
+        day = int(match.group(3)) if match.group(3) else None
+        found.add((int(match.group(1)), month, day))
+    for match in _CN_YEAR_RE.finditer(raw):
+        found.add((int(match.group(1)), None, None))
+    for match in _EN_MONTH_FIRST_RE.finditer(raw):
+        found.add((int(match.group(3)), _EN_MONTHS[match.group(1).lower()],
+                   int(match.group(2))))
+    for match in _EN_DAY_FIRST_RE.finditer(raw):
+        found.add((int(match.group(3)), _EN_MONTHS[match.group(2).lower()],
+                   int(match.group(1))))
+    return sorted(found, key=lambda item: (item[0], item[1] or 0, item[2] or 0))
+
+
+_VERSION_REF_RE = re.compile(
+    r"(?i)(?:python|pep|版本|version|释出|发布版)\s*[=:]?\s*v?(\d+\.\d+)"
+)
+
+
+def version_references(text: Any) -> set[str]:
+    """Canonical version numbers a text refers to (``Python 3.13``, ``PEP 745``).
+
+    A version token identifies *which product/row* a sentence talks about; it is
+    not a measurement the quote must repeat.  Counting it as a missing number
+    downgraded correct date/feature claims whose quote simply did not repeat the
+    version string.
+    """
+    values: set[str] = set()
+    for match in _VERSION_REF_RE.finditer(str(text or "")):
+        canonical = canonical_number(match.group(1))
+        if canonical:
+            values.add(canonical)
+    return values
+
+
+def date_matches(claim_dates: list[tuple[int, int | None, int | None]],
+                 quote_dates: list[tuple[int, int | None, int | None]]) -> bool:
+    """True when some claim date is compatible with some quote date.
+
+    A missing month/day on either side is a wildcard (``2024年`` matches a full
+    ``2024-10-07``), but a present component must be equal on both sides.
+    """
+    for claim_year, claim_month, claim_day in claim_dates:
+        for quote_year, quote_month, quote_day in quote_dates:
+            if claim_year != quote_year:
+                continue
+            if claim_month is not None and quote_month is not None and claim_month != quote_month:
+                continue
+            if claim_day is not None and quote_day is not None and claim_day != quote_day:
+                continue
+            return True
+    return False
+
+
+def date_components(dates: list[tuple[int, int | None, int | None]]) -> set[int]:
+    """Flat set of year/month/day numbers mentioned by these dates."""
+    values: set[int] = set()
+    for year, month, day in dates:
+        values.add(year)
+        if month is not None:
+            values.add(month)
+        if day is not None:
+            values.add(day)
+    return values
+
+
 _CN_DIGITS = {
     "零": 0, "〇": 0, "一": 1, "壹": 1, "二": 2, "两": 2, "贰": 2, "三": 3, "叁": 3,
     "四": 4, "肆": 4, "五": 5, "伍": 5, "六": 6, "陆": 6, "七": 7, "柒": 7,
@@ -184,22 +413,27 @@ _CN_DIGITS = {
 }
 _CN_UNITS = {"十": 10, "拾": 10, "百": 100, "佰": 100, "千": 1000, "仟": 1000,
              "万": 10000, "亿": 100000000}
+_CN_DIGIT_CHARS = "零〇一二两三四五六七八九"
+_CN_NUMERAL_CLASS = "零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟"
+# 百分之X% / 十二点五 / 三千五百万 …   The decimal part is optional and kept
+# inside the match so 百分之十二点五 becomes 12.5% instead of 12% + 点五.
 _CN_NUMERAL_RE = re.compile(
-    "(百分之[零〇一二两三四五六七八九十百]+)|"
-    "([零〇一二两三四五六七八九十百千万亿]{2,})|"
-    "([一二两三四五六七八九十])成"
+    "(百分之[" + _CN_NUMERAL_CLASS + r"]+(?:点[" + _CN_DIGIT_CHARS + r"]+)?)"
+    "|([" + _CN_NUMERAL_CLASS + r"]{2,}(?:点[" + _CN_DIGIT_CHARS + r"]+)?)"
+    "|([" + _CN_DIGIT_CHARS + r"]+(?:点[" + _CN_DIGIT_CHARS + r"]+)?)成"
 )
-_CN_WORD_STOP = ("统一", "一批", "一定", "一起", "一般", "一贯", "万一", "千万", "一般性")
+_CN_WORD_STOP = ("统一", "一批", "一定", "一起", "一般", "一贯", "万一", "千万", "一般性",
+                 "亿万", "一万亿")
+# 万亿 is a real multiplier (1e12) but 亿 and 万 together without a digit are a
+# word (亿万用户), never a numeral.
+_CN_SUFFIXES = (("万亿", 1_0000_0000_0000), ("亿", 100_000_000), ("万", 10_000))
 
 
-def chinese_numeral_to_int(text: str) -> int | None:
+def _cn_int(text: str) -> int | None:
     """Convert 三十 / 一百二十 / 三千五百万 to an integer (best effort)."""
     raw = str(text or "").strip()
     if not raw:
         return None
-    if raw.startswith("百分之"):
-        base = chinese_numeral_to_int(raw[3:])
-        return None if base is None else base
     if not all(char in _CN_DIGITS or char in _CN_UNITS for char in raw):
         return None
     total = 0
@@ -223,24 +457,77 @@ def chinese_numeral_to_int(text: str) -> int | None:
     return total + section + number
 
 
+def _cn_number_text(token: str) -> str | None:
+    """Canonical ASCII form of one Chinese numeral, or None if it is not one.
+
+    Returns a *string* so decimals survive (十二点五 -> "12.5") and multipliers
+    are applied (三十万亿 -> "30000000000000").  A token made only of 万/亿
+    (亿万/万亿) is a word, not a number, and is left untouched.
+    """
+    raw = str(token or "").strip()
+    if not raw:
+        return None
+    if set(raw) <= {"万", "亿"}:
+        return None
+    if raw.startswith("百分之"):
+        inner = _cn_number_text(raw[3:])
+        return None if inner is None else f"{inner}%"
+    for suffix, factor in _CN_SUFFIXES:
+        if raw.endswith(suffix) and len(raw) > len(suffix):
+            body = raw[: -len(suffix)]
+            if body and set(body) <= {"万", "亿"}:
+                return None
+            if "点" in body:
+                break
+            value = _cn_int(body)
+            if value is not None:
+                return str(value * factor)
+            break
+    if "点" in raw:
+        head, _, tail = raw.partition("点")
+        base = _cn_int(head) if head else 0
+        digits = "".join(str(_CN_DIGITS[c]) for c in tail if c in _CN_DIGITS)
+        if base is None or not digits:
+            return None
+        return f"{base}.{digits}"
+    value = _cn_int(raw)
+    return None if value is None else str(value)
+
+
+def chinese_numeral_to_int(text: str) -> int | None:
+    """Convert 三十 / 一百二十 / 三千五百万 / 百分之十二点五 to an int."""
+    converted = _cn_number_text(text)
+    if converted is None:
+        return None
+    converted = converted.rstrip("%")
+    try:
+        return int(float(converted))
+    except (TypeError, ValueError):
+        return None
+
+
 def normalize_chinese_numbers(text: str) -> str:
     """Rewrite 百分之三十 / 十二点五亿 style numerals into ASCII digits.
 
     Only converts forms that are unambiguously numerals, so ordinary words such
-    as 统一 / 一批 / 一定 are left untouched.
+    as 统一 / 一批 / 一定 / 亿万用户 are left untouched.  The conversion must be
+    value-preserving: 30万亿 stays 30万亿 (not 300), 百分之十二点五 becomes
+    12.5% (not 12%).
     """
     def replace(match: re.Match) -> str:
         token = match.group(0)
         if any(stop in token for stop in _CN_WORD_STOP):
             return token
-        if match.group(1):  # 百分之X -> X% (X already numeric)
-            value = chinese_numeral_to_int(match.group(1)[3:])
-            return f"{value}%" if value is not None else token
-        if match.group(3):  # 三成 -> 30%
-            value = chinese_numeral_to_int(match.group(3))
-            return f"{value * 10}%" if value is not None else token
-        value = chinese_numeral_to_int(token)
-        return str(value) if value is not None else token
+        if match.group(3):  # 三成 -> 30%, 二点五成 -> 25%
+            converted = _cn_number_text(match.group(3))
+            if converted is None or converted.endswith("%"):
+                return token
+            try:
+                return f"{float(converted) * 10:g}%"
+            except (TypeError, ValueError):
+                return token
+        converted = _cn_number_text(match.group(1) or match.group(2) or token)
+        return converted if converted is not None else token
 
     return _CN_NUMERAL_RE.sub(replace, str(text or ""))
 
@@ -316,28 +603,42 @@ def value_in_text(value: Any, text: str) -> bool:
     return raw in text
 
 
+# Accepted date formats.  The WHOLE (NFKC-normalised, stripped) string must
+# match one of them.  Partial/prefix matching is how "2025年7月15日发布" used to
+# become 2025-01-01, a full-width date 2025-01-01, and the invalid 2024-02-30
+# 2024-02-01.  An explicit suffix such as 发布 is deliberately NOT stripped:
+# guessing where the date ends is exactly what produced wrong months, and a
+# wrong published_at silently changes the freshness verdict.  Returning None
+# only leaves freshness "unchecked" (verify.py reports that in notes), which is
+# the safer failure mode.
+_DATE_FORMATS = (
+    "%Y年%m月%d日", "%Y年%m月", "%Y年",
+    "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d",
+    "%Y-%m", "%Y/%m", "%Y.%m",
+    "%Y%m%d",
+)
+
+
 def parse_date(text: str | None):
+    """Parse a complete date string; a partial match returns None.
+
+    NFKC first, so full-width dates (２０２５年７月１５日) parse as the date they
+    really are instead of being truncated to 2025-01-01.  Invalid calendar dates
+    (2024-02-30) return None rather than rolling over to another month.
+    ISO timestamps (``util.now_iso()``) still parse via fromisoformat.
+    """
     if not text:
         return None
-    text = str(text).strip()
-    # Explicit Chinese/ISO forms first, so "2025年7月" keeps its month instead of
-    # collapsing to 2025-01-01 when only "%Y" matches.
-    for fmt in (
-        "%Y年%m月%d日", "%Y年%m月", "%Y年",
-        "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y-%m", "%Y/%m", "%Y.%m", "%Y%m%d",
-    ):
-        candidate = text[: len(fmt) + 4]
+    raw = unicodedata.normalize("NFKC", str(text)).strip()
+    if not raw:
+        return None
+    for fmt in _DATE_FORMATS:
         try:
-            return datetime.strptime(candidate, fmt)
-        except ValueError:
-            continue
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y-%m", "%Y"):
-        try:
-            return datetime.strptime(text[: len(fmt) + 2], fmt)
+            return datetime.strptime(raw, fmt)
         except ValueError:
             continue
     try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
         return None
 
@@ -361,30 +662,55 @@ _UP_DIRECTION_TOKENS = (
     "增长", "上升", "上涨", "增加", "提升", "提高", "扩大", "翻倍", "盈利",
     "增至", "升至", "涨至", "达新高", "创新高", "新高", "跃升", "攀升",
     "突破", "回暖", "好转", "上行", "扭亏为盈", "由亏转盈",
+    # 2026-11 audit (P1): direction words a report actually uses that were missing.
+    "涨价", "提价", "上调", "走高", "回升", "反弹", "激增", "大增", "猛增",
+    "暴涨", "飙涨", "涨幅扩大", "扩张", "净流入", "正增长",
+    "亏损扩大", "亏损增加", "亏损加剧",
 )
 _DOWN_DIRECTION_TOKENS = (
     "同比下滑", "环比下滑", "同比下降", "环比下降", "大幅下滑", "大幅下降",
     "下降", "下滑", "减少", "降低", "收窄", "亏损", "下跌", "跌至", "降至",
     "跌到", "降到", "缩减", "负增长", "回落", "走低", "恶化", "腰斩",
     "转亏", "由盈转亏", "创新低", "新低", "跌破",
+    # 2026-11 audit (P1): the mirror set of the words above.
+    "降价", "下调", "下行", "缩水", "萎缩", "暴跌", "大跌", "骤降",
+    "跌幅扩大", "净流出", "减亏", "亏损收窄", "亏损减少",
+)
+# Flat is its own direction: 零增长/持平 cannot support a "up"/"down" claim (and
+# vice versa), but it is not a decline either.
+_FLAT_DIRECTION_TOKENS = (
+    "零增长", "基本持平", "同比持平", "环比持平", "持平", "横盘", "不变",
 )
 _DIRECTION_POLARITY: dict[str, str] = {
     token: "up" for token in _UP_DIRECTION_TOKENS
 }
 _DIRECTION_POLARITY.update({token: "down" for token in _DOWN_DIRECTION_TOKENS})
+_DIRECTION_POLARITY.update({token: "flat" for token in _FLAT_DIRECTION_TOKENS})
+_DIRECTION_VALUES = ("up", "down", "flat")
 # Longest token first at every position, so 负增长/同比下滑 are not re-read as
-# 增长/下滑.
+# 增长/下滑 and 零增长 is not re-read as 增长.
 _DIRECTION_RE = re.compile(
     "|".join(
         re.escape(token)
         for token in sorted(_DIRECTION_POLARITY, key=len, reverse=True)
     )
 )
+_NUMBER_SPAN_RE = re.compile(r"\d[\d,，]*(?:\.\d+)?")
 
 # Markers that negate a following direction word inside the same clause.
 _NEGATION_MARKERS = (
     "未能", "尚未", "没有", "没能", "无法", "不会", "不再", "并非",
     "未", "不", "无", "没",
+)
+# Longest marker first, so 没有 counts once (not as 没有 + 没) and 并非/未能 are
+# matched as one expression.  Counting *expressions* (not markers inside
+# markers) is what makes 并非没有增长 a double negation (up) while 并没有增长
+# remains a single negation (down).
+_NEGATION_RE = re.compile(
+    "|".join(
+        re.escape(marker)
+        for marker in sorted(_NEGATION_MARKERS, key=len, reverse=True)
+    )
 )
 # Phrases that contain a negation character but do not negate the direction.
 # They are masked before scanning so 不仅增长/未来增长 stay "up".
@@ -405,24 +731,53 @@ def _prepare_direction_text(text: str) -> str:
     return prepared
 
 
-def _direction_window(prepared: str, start: int, width: int = 6) -> str:
-    """Text right before a direction token, cut at the previous clause boundary."""
-    window = prepared[max(0, start - width):start]
-    for index in range(len(window) - 1, -1, -1):
-        if window[index] in _CLAUSE_BOUNDARY_CHARS:
-            return window[index + 1:]
-    return window
+# A negation word must be in the same clause, but a wide modifier can push it
+# further left than the old 6-character window ("并没有出现明显的增长": 没有 is
+# 8 chars before 增长 and was missed).  24 characters cover ordinary modifiers
+# (并没有出现任何明显的 is 10) while the clause boundary still stops a negation
+# from leaking in from the previous clause.
+_DIRECTION_WINDOW_CHARS = 24
+
+
+def _direction_window(prepared: str, start: int,
+                      width: int = _DIRECTION_WINDOW_CHARS) -> str:
+    """Text right before a direction token, cut at clause/direction boundaries.
+
+    The window is capped at ``width`` characters, then cut at the previous
+    clause boundary (a negation in another clause must not apply) and after the
+    previous direction word (in "没有下滑而利润增长" the negation belongs to
+    下滑, not to 增长).
+    """
+    begin = max(0, start - width)
+    window = prepared[begin:start]
+    boundary = -1
+    for index, char in enumerate(window):
+        if char in _CLAUSE_BOUNDARY_CHARS:
+            boundary = index
+    window = window[boundary + 1 :]
+    last_direction_end = 0
+    for match in _DIRECTION_RE.finditer(window):
+        last_direction_end = match.end()
+    return window[last_direction_end:]
+
+
+def _negation_count(window: str) -> int:
+    """Number of negation expressions in a window (double negation = 2)."""
+    return len(_NEGATION_RE.findall(window))
 
 
 def direction_events(text: str) -> list[dict[str, Any]]:
     """Extract direction mentions from text, with negation-aware polarity.
 
     Each event is ``{"token": ..., "direction": "up"|"down", "index": int}``.
-    A negation marker (不/未/没有/无/并非/未能 ...) within 6 characters before
-    the token and inside the same clause flips the polarity, so "未能增长" is
-    ``down`` and "并未下滑" is ``up``.  Phrases such as 不仅/不断/未来 are not
-    treated as negations.  Events under an uncertainty marker (未必/或许) are
-    dropped because the direction cannot be decided deterministically.
+    Negation expressions (不/未/没有/无/并非/未能 ...) in the same clause before
+    the token flip the polarity, so "未能增长" is ``down`` and "并未下滑" is
+    ``up``.  The window is wide enough for Chinese modifications
+    ("并没有出现明显的增长" is ``down``).  An even number of negations flips
+    twice, i.e. cancels: "并非没有增长" is ``up``.  Phrases such as
+    不仅/不断/未来 are not treated as negations.  Events under an uncertainty
+    marker (未必/或许) are dropped because the direction cannot be decided
+    deterministically.
     """
     prepared = _prepare_direction_text(text)
     events: list[dict[str, Any]] = []
@@ -432,7 +787,8 @@ def direction_events(text: str) -> list[dict[str, Any]]:
         if any(marker in window for marker in _UNCERTAIN_MARKERS):
             continue
         direction = _DIRECTION_POLARITY[token]
-        negated = any(marker in window for marker in _NEGATION_MARKERS)
+        negations = _negation_count(window)
+        negated = negations % 2 == 1
         if negated:
             direction = "down" if direction == "up" else "up"
         events.append({
@@ -445,10 +801,12 @@ def direction_events(text: str) -> list[dict[str, Any]]:
 
 
 def direction_of(text: str) -> str:
-    """Return "up", "down" or "neutral" for the single direction stated in text.
+    """Return "up", "down", "flat" or "neutral" for the direction stated in text.
 
     A text that mentions both directions (e.g. "营收增长、利润下降") collapses
-    to "neutral": the deterministic conflict check must not fire on it.
+    to "neutral": the whole-text conflict check must not fire on it.  Use
+    :func:`direction_conflict` (which can look next to the claim's numbers) and
+    :func:`direction_ambiguous` for the mixed case.
     """
     directions = {str(event["direction"]) for event in direction_events(text)}
     if len(directions) == 1:
@@ -456,22 +814,80 @@ def direction_of(text: str) -> str:
     return "neutral"
 
 
+def _nearby_direction(claim_text: str, quote: str,
+                      events: list[dict[str, Any]],
+                      window: int = 80) -> str | None:
+    """Direction word in the quote closest to one of the claim's numbers.
+
+    Used only when the quote states more than one direction: "营收增长30%，
+    净利润下降10%" next to the claim "净利润下降10%" must resolve to ``down``,
+    not to "neutral -> supported".
+    """
+    claim_numbers = {
+        canonical_number(token) for token in numeric_tokens(claim_text)
+    } - {None}
+    if not claim_numbers:
+        return None
+    spans: list[int] = []
+    for match in _NUMBER_SPAN_RE.finditer(str(quote or "")):
+        if canonical_number(match.group(0)) in claim_numbers:
+            spans.append(match.start())
+    if not spans:
+        return None
+    best: tuple[int, str] | None = None
+    for event in events:
+        direction = str(event["direction"])
+        if direction not in _DIRECTION_VALUES:
+            continue
+        distance = min(abs(int(event["index"]) - start) for start in spans)
+        if distance <= window and (best is None or distance < best[0]):
+            best = (distance, direction)
+    return best[1] if best else None
+
+
 def direction_conflict(claim_text: str, quote: str) -> tuple[str, str] | None:
     """Return ``(claim_direction, quote_direction)`` when they deterministically conflict.
 
-    Both sides must state a single direction and the directions must be
-    opposite ("增至" vs "降至", or "增长" vs "下降").  Missing, mixed or
-    uncertain directions return ``None`` and are left to the semantic verifier.
+    Fires when both sides state a single direction and the directions differ
+    ("增至" vs "降至", "零增长" vs "增长30%").  For a quote that mentions both
+    directions, the word next to the claim's number decides; when that is still
+    ambiguous no conflict is claimed (see :func:`direction_ambiguous`).
     """
     claim_direction = direction_of(claim_text)
-    quote_direction = direction_of(quote)
-    if (
-        claim_direction in ("up", "down")
-        and quote_direction in ("up", "down")
-        and claim_direction != quote_direction
-    ):
-        return claim_direction, quote_direction
+    if claim_direction not in _DIRECTION_VALUES:
+        return None
+    events = direction_events(quote)
+    quote_directions = {str(event["direction"]) for event in events} & set(_DIRECTION_VALUES)
+    if not quote_directions:
+        return None
+    if len(quote_directions) == 1:
+        quote_direction = quote_directions.pop()
+        if quote_direction != claim_direction:
+            return claim_direction, quote_direction
+        return None
+    near = _nearby_direction(claim_text, quote, events)
+    if near is not None and near != claim_direction:
+        return claim_direction, near
     return None
+
+
+def direction_ambiguous(claim_text: str, quote: str) -> bool:
+    """True when the quote states both directions and none can be pinned down.
+
+    The claim states one direction; the quote mixes directions and the word next
+    to the claim's number is either the same one or unknown.  Deterministic
+    verification cannot confirm support from a mixed quote, so the caller must
+    downgrade to ``partially_supported`` instead of returning "supported"
+    (the pre-fix behaviour: any mixed quote disabled the direction check).
+    """
+    claim_direction = direction_of(claim_text)
+    if claim_direction not in _DIRECTION_VALUES:
+        return False
+    events = direction_events(quote)
+    quote_directions = {str(event["direction"]) for event in events} & set(_DIRECTION_VALUES)
+    if len(quote_directions) < 2:
+        return False
+    return direction_conflict(claim_text, quote) is None
 
 
 def direction_negation_mismatch(claim_text: str, quote: str) -> bool:
@@ -586,3 +1002,104 @@ def text_overlap(claim_text: str, quote: str) -> float:
     if not claim_chars or not quote_chars:
         return 1.0
     return len(claim_chars & quote_chars) / len(claim_chars)
+
+
+# ---------------------------------------------------------------------------
+# Subprocess helpers (2026-11 audit P1)
+# ---------------------------------------------------------------------------
+#
+# The platform default ``shlex.split`` treats backslashes as escapes, so on
+# Windows an unquoted ``C:\Python311\python.exe`` becomes ``C:Python311python.exe``
+# and the agent/verifier command silently stops working.  ``subprocess.run(
+# timeout=...)`` only kills the direct child; a grandchild that inherits the
+# pipes keeps the call blocked (scrapling starts a browser/Node process).
+
+def split_command(command: str | list[str] | tuple[str, ...]) -> list[str]:
+    """Split a configured command line, keeping Windows paths intact."""
+    if isinstance(command, (list, tuple)):
+        return [str(part) for part in command]
+    text = str(command or "").strip()
+    if not text:
+        return []
+    if os.name == "nt":
+        # posix=False keeps backslashes and leaves quotes for us to strip.
+        parts = shlex.split(text, posix=False)
+        cleaned: list[str] = []
+        for part in parts:
+            if len(part) >= 2 and part[0] == part[-1] and part[0] in ("'", '"'):
+                part = part[1:-1]
+            cleaned.append(part)
+        return cleaned
+    return shlex.split(text)
+
+
+def kill_process_tree(process: subprocess.Popen) -> None:
+    """Best-effort kill of a process and every child it started."""
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                capture_output=True, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            try:
+                process.kill()
+            except OSError:
+                pass
+        return
+    try:
+        os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+
+def run_capture(command: list[str], *, input_text: str | None = None,
+                timeout: float = 60, cwd: str | None = None) -> subprocess.CompletedProcess:
+    """Run a command with a wall-clock timeout that also kills its children.
+
+    Returns a ``CompletedProcess`` with UTF-8 decoded output.  Raises
+    ``subprocess.TimeoutExpired`` after the whole process tree is killed, so a
+    browser/Node grandchild holding the pipes cannot extend the wait.
+    """
+    creationflags = 0
+    popen_kwargs: dict[str, Any] = {}
+    if os.name == "nt":
+        creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        popen_kwargs["start_new_session"] = True
+    process = subprocess.Popen(
+        [str(part) for part in command],
+        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=cwd,
+        creationflags=creationflags,
+        **popen_kwargs,
+    )
+    try:
+        stdout, stderr = process.communicate(input=input_text, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_process_tree(process)
+        # Drain/wait briefly so the killed tree releases the pipes.  This adds a
+        # bounded tail (~the timeout below) to the wall clock of a timeout; it is
+        # deliberately short because callers treat TimeoutExpired as fatal for
+        # that fetch stage.
+        try:
+            process.communicate(timeout=3)
+        except (subprocess.TimeoutExpired, ValueError, OSError):
+            pass
+        raise
+    return subprocess.CompletedProcess(
+        args=[str(part) for part in command],
+        returncode=int(process.returncode if process.returncode is not None else -1),
+        stdout=stdout or "",
+        stderr=stderr or "",
+    )

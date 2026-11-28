@@ -49,11 +49,20 @@ def make_run(root: Path) -> tuple[Path, Path]:
                 "content_hash": util.sha256_bytes(text.encode("utf-8")),
                 "snapshot_path": "snapshots/s1.md",
                 "title": "对比财报",
-                "published_at": "2026-01-01",
+                "published_at": util.now_iso(),
             }
         ],
     )
-    util.write_json(run_dir / "manifest.json", {"run_id": "host", "status": "running"})
+    util.write_json(
+        run_dir / "manifest.json",
+        {
+            "run_id": "host",
+            "status": "running",
+            "snapshot_hashes": {
+                "s1": util.sha256_bytes(text.encode("utf-8")),
+            },
+        },
+    )
     report = root / "report.md"
     report.write_bytes(REPORT.encode("utf-8"))
     return run_dir, report
@@ -109,8 +118,31 @@ class HostMergeTests(unittest.TestCase):
     def _write_verdicts(self, run_dir: Path, rows: list[dict]) -> Path:
         path = run_dir / "llm-verification" / "host" / "verdicts.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
+        # New semantics: a verdict must carry the fingerprint of the claim as it
+        # appears in the pack (jobs.json), otherwise it is treated as a stale or
+        # cross-run verdict.  The helper copies it from the generated pack.
+        jobs_path = run_dir / "llm-verification" / "host" / "jobs.json"
+        hashes: dict[str, str] = {}
+        pack_sha256 = None
+        if jobs_path.exists():
+            jobs = json.loads(jobs_path.read_text(encoding="utf-8"))
+            hashes = {
+                job["claim_id"]: job["claim_sha256"]
+                for job in jobs.get("claims") or []
+                if job.get("claim_sha256")
+            }
+            pack_sha256 = jobs.get("pack_sha256")
+        enriched: list[dict] = []
+        for row in rows:
+            item = dict(row)
+            claim_id = str(item.get("claim_id") or "")
+            if claim_id in hashes:
+                item.setdefault("claim_sha256", hashes[claim_id])
+                if pack_sha256:
+                    item.setdefault("pack_sha256", pack_sha256)
+            enriched.append(item)
         path.write_text(
-            "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n",
+            "\n".join(json.dumps(row, ensure_ascii=False) for row in enriched) + "\n",
             encoding="utf-8",
         )
         return path
@@ -149,6 +181,10 @@ class HostMergeTests(unittest.TestCase):
             self.assertIn("独立 LLM 复核（V3）：已运行", markdown)
 
     def test_bad_verdict_lines_are_rejected_not_silently_applied(self) -> None:
+        # New semantics (2026-11 P1): the default merge is all-or-nothing, so a
+        # file with any bad line raises SystemExit and no ledger is written.
+        # allow_partial=True is the explicit opt-in that keeps the old
+        # "apply the good lines, report the bad ones" behaviour.
         with tempfile.TemporaryDirectory() as tmp_name:
             run_dir, report = make_run(Path(tmp_name))
             audit.audit_report(
@@ -162,10 +198,22 @@ class HostMergeTests(unittest.TestCase):
                     {"claim_id": "c1", "verdict": "definitely_true", "reason": "bad enum"},
                 ],
             )
-            result = llm_verify.merge_host_verdicts(run_dir, verdicts, config_mod.load_defaults())
+            out_claims = run_dir / "claims" / "claims.llm-verified.jsonl"
+            with self.assertRaises(SystemExit) as raised:
+                llm_verify.merge_host_verdicts(
+                    run_dir, verdicts, config_mod.load_defaults()
+                )
+            self.assertIn("verdicts rejected", str(raised.exception))
+            self.assertIn("2 invalid line", str(raised.exception))
+            self.assertFalse(out_claims.exists(), "rejection must not write the ledger")
+
+            result = llm_verify.merge_host_verdicts(
+                run_dir, verdicts, config_mod.load_defaults(), allow_partial=True
+            )
             self.assertEqual(result["provided"], 0)
             self.assertEqual(len(result["errors"]), 2)
             self.assertEqual(result["missing"], 2)
+            self.assertTrue(out_claims.exists())
 
     def test_missing_verdicts_keep_deterministic_results(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_name:
@@ -186,6 +234,12 @@ class HostMergeTests(unittest.TestCase):
             merged = util.read_jsonl(run_dir / "claims" / "claims.llm-verified.jsonl")
             by_id = {claim["claim_id"]: claim for claim in merged}
             self.assertEqual(by_id["c1"]["llm_verdict"], "skipped")
+            # New semantics (P1): a missing verdict must not rewrite provenance —
+            # the claim was never seen by the host agent, so the deterministic
+            # checked_by/checked_at stay.
+            self.assertEqual(by_id["c1"]["checked_by"], "deterministic-verifier")
+            self.assertIsNotNone(by_id["c1"]["checked_at"])
+            self.assertEqual(by_id["c1"]["verdict"], "supported")
 
 
 if __name__ == "__main__":

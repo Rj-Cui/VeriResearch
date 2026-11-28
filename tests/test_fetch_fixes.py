@@ -286,7 +286,7 @@ class FetchFixesTests(unittest.TestCase):
             )
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
-        with mock.patch.object(fetch.subprocess, "run", side_effect=fake_run):
+        with mock.patch.object(fetch, "_run_capture", side_effect=fake_run):
             outcome = fetch._run_scrapling(
                 "fake-scrapling", self._url("/normal"), self.snapshots, "s1", 7
             )
@@ -305,7 +305,7 @@ class FetchFixesTests(unittest.TestCase):
             Path(cmd[4]).write_text("# 正常来源\n\n正文内容。", encoding="utf-8")
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
-        with mock.patch.object(fetch.subprocess, "run", side_effect=fake_run):
+        with mock.patch.object(fetch, "_run_capture", side_effect=fake_run):
             outcome = fetch._run_scrapling(
                 "fake-scrapling", self._url("/normal"), self.snapshots, "s1", 5
             )

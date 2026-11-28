@@ -49,11 +49,20 @@ def make_run(root: Path) -> tuple[Path, Path]:
                 "content_hash": util.sha256_bytes(text.encode("utf-8")),
                 "snapshot_path": "snapshots/s1.md",
                 "title": "年报",
-                "published_at": "2026-01-01",
+                "published_at": util.now_iso(),
             }
         ],
     )
-    util.write_json(run_dir / "manifest.json", {"run_id": "llm-test", "status": "running"})
+    util.write_json(
+        run_dir / "manifest.json",
+        {
+            "run_id": "llm-test",
+            "status": "running",
+            "snapshot_hashes": {
+                "s1": util.sha256_bytes(text.encode("utf-8")),
+            },
+        },
+    )
     report = root / "report.md"
     report.write_bytes(REPORT.encode("utf-8"))
     return run_dir, report

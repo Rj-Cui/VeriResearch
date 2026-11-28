@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 import tempfile
 import unittest
@@ -38,12 +37,21 @@ def make_run(root: Path, snapshots: dict[str, tuple[str, str]]) -> Path:
                 "snapshot_path": rel,
                 "title": source_id,
                 "publisher": "test",
-                "published_at": "2026-01-01",
+                "published_at": util.now_iso(),
                 "method": "test",
             }
         )
     util.write_jsonl(run_dir / "sources.jsonl", rows)
-    util.write_json(run_dir / "manifest.json", {"run_id": "test", "status": "running"})
+    util.write_json(
+        run_dir / "manifest.json",
+        {
+            "run_id": "test",
+            "status": "running",
+            "snapshot_hashes": {
+                str(row["source_id"]): str(row["content_hash"]) for row in rows
+            },
+        },
+    )
     return run_dir
 
 
@@ -269,7 +277,7 @@ class AuditPipelineTests(unittest.TestCase):
             util.write_jsonl(run_dir / "sources.jsonl", [])
             report = tmp / "report.md"
             report.write_text("# 空\n\n没有数字的句子。", encoding="utf-8")
-            with self.assertRaises(SystemExit):
+            with self.assertRaises(audit.CannotAudit):
                 audit.audit_report(report, run_dir, config_mod.load_defaults(), allow_fetch=False)
 
     def test_opinion_sentences_are_skipped(self) -> None:

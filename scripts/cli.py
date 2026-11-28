@@ -52,15 +52,29 @@ def _project_version() -> str:
     """Read the single source of truth: pyproject.toml, then installed metadata.
 
     A non-editable install has no pyproject.toml next to ``scripts/``; before the
-    metadata fallback that made ``vr --version`` print ``0.0.0``.  Only when
-    neither source exists does the placeholder version remain.
+    metadata fallback that made ``vr --version`` print ``0.0.0``.  Python 3.10 has
+    no ``tomllib``, so the pyproject fallback uses a small regex instead of
+    silently degrading to the placeholder (CI runs py3.10 from a source checkout
+    without installing the distribution).
     """
+    path = Path(__file__).resolve().parents[1] / "pyproject.toml"
     try:
         import tomllib
-        path = Path(__file__).resolve().parents[1] / "pyproject.toml"
-        return str(tomllib.loads(path.read_text(encoding="utf-8"))["project"]["version"])
-    except Exception:  # noqa: BLE001 - version display must never break the CLI
-        pass
+    except ImportError:  # Python 3.10
+        tomllib = None  # type: ignore[assignment]
+    if tomllib is not None:
+        try:
+            return str(tomllib.loads(path.read_text(encoding="utf-8"))["project"]["version"])
+        except Exception:  # noqa: BLE001 - version display must never break the CLI
+            pass
+    else:
+        try:
+            text = path.read_text(encoding="utf-8")
+            match = re.search(r'(?m)^\s*version\s*=\s*"([^"]+)"', text)
+            if match:
+                return match.group(1)
+        except Exception:  # noqa: BLE001
+            pass
     try:
         from importlib.metadata import version as _installed_version
         return str(_installed_version("veriresearch"))

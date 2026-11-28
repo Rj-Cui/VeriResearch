@@ -107,8 +107,40 @@ def _decode_utf8(data: bytes, label: str) -> str:
         raise EvidenceError(f"{label} 不是 UTF-8: {exc}") from exc
 
 
+def _json_nesting_depth(text: str, limit: int = 64) -> int:
+    """Depth of ``[``/``{`` nesting outside strings (deterministic, cheap).
+
+    ``json.loads`` only raises RecursionError on some Python versions/builds; an
+    explicit pre-scan makes the rejection of a deeply nested pack deterministic
+    and version-independent (a 5000-level bomb must never be parsed at all).
+    """
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > limit:
+                return depth
+        elif char in "]}":
+            depth = max(0, depth - 1)
+    return depth
+
+
 def _parse_json_bytes(data: bytes, label: str) -> Any:
     text = _decode_utf8(data, label)
+    if _json_nesting_depth(text) > 64:
+        raise EvidenceError(f"{label} JSON 嵌套过深: 超过 64 层")
     try:
         return json.loads(text)
     except ValueError as exc:

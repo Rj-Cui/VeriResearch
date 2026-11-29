@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import os
 import sys
+
+import ui
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -44,9 +46,8 @@ def _remember(root: Path) -> None:
     try:
         config_mod.save_local({"storage": {"last_root": str(root)}})
     except (OSError, ValueError) as exc:
-        print(
-            f"[storage] 无法写入 config/local.json（{exc}），本次选择不会被记住",
-            file=sys.stderr,
+        ui.warn(
+            f"[storage] 无法写入 config/local.json（{exc}），本次选择不会被记住"
         )
 
 
@@ -59,17 +60,16 @@ def _is_interactive() -> bool:
 
 def _choose(default: Path, last: Path | None) -> Path:
     """One-question prompt; EOF/Ctrl-C falls back to the default instead of raising."""
-    print("产出存到哪个文件夹？")
-    print(f"  A. 默认: {default}")
+    ui.out("产出存到哪个文件夹？")
+    ui.out(f"  A. 默认: {default}")
     if last and last != default:
-        print(f"  B. 最近使用: {last}")
-    print("  C. 自定义路径")
+        ui.out(f"  B. 最近使用: {last}")
+    ui.out("  C. 自定义路径")
     try:
         choice = input("选择 [A]: ").strip().upper() or "A"
     except (EOFError, KeyboardInterrupt) as exc:
-        print(
-            f"[storage] 无法读取交互输入（{type(exc).__name__}），使用默认目录: {default}",
-            file=sys.stderr,
+        ui.warn(
+            f"[storage] 无法读取交互输入（{type(exc).__name__}），使用默认目录: {default}"
         )
         return default
     if choice == "B" and last:
@@ -78,9 +78,8 @@ def _choose(default: Path, last: Path | None) -> Path:
         try:
             raw = input("路径: ").strip()
         except (EOFError, KeyboardInterrupt) as exc:
-            print(
-                f"[storage] 无法读取自定义路径（{type(exc).__name__}），使用默认目录: {default}",
-                file=sys.stderr,
+            ui.warn(
+                f"[storage] 无法读取自定义路径（{type(exc).__name__}），使用默认目录: {default}"
             )
             return default
         return Path(raw).expanduser().resolve() if raw else default
@@ -113,7 +112,7 @@ def resolve_output_root(cli_root: str | Path | None = None,
     else:
         root = default
         # Never fall back silently: both humans and host agents read stderr.
-        print(f"[storage] 非交互环境，产出目录: {root}", file=sys.stderr)
+        ui.warn(f"[storage] 非交互环境，产出目录: {root}")
 
     _remember(root)
     return root

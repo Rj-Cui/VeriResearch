@@ -18,6 +18,8 @@ import os
 import random
 import secrets
 import sys
+
+import ui
 import time
 from datetime import datetime
 from pathlib import Path
@@ -192,7 +194,7 @@ def is_run_dir(path: str | Path) -> bool:
 
 def _run_lookup_error(message: str) -> None:
     """Print a readable error and exit 2 (argparse-style usage failure)."""
-    print(message, file=sys.stderr)
+    ui.warn(message)
     raise SystemExit(2)
 
 
@@ -305,11 +307,11 @@ def main(argv: list[str] | None = None) -> int:
         cfg = config_mod.resolve()
         root = args.root or cfg["output_root"]
         run_dir = create_run(root, args.slug, cfg, project=args.project, brief=args.brief)
-        print(json_dumps({"run_dir": str(run_dir)}))
+        ui.out(json_dumps({"run_dir": str(run_dir)}))
         return 0
     if args.command == "status":
         run_dir = find_run(args.run, root=args.root)
-        print(json_dumps(util.read_json(run_dir / "manifest.json", default={})))
+        ui.out(json_dumps(util.read_json(run_dir / "manifest.json", default={})))
         return 0
     return 2
 

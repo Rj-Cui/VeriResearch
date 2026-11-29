@@ -6,6 +6,8 @@ import argparse
 import html
 import json
 import sys
+
+import ui
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -368,12 +370,11 @@ def main(argv: list[str] | None = None) -> int:
     payload = {"report": str(out), "gate": gate, "v3_stale": bool(stale_warning)}
     if stale_warning:
         payload["v3_stale_reason"] = stale_warning
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    ui.data(payload, indent=2)
     if stale_warning:
-        print(
+        ui.error(
             f"[report] V3 stale: {stale_warning}；已改用确定性 ledger，"
-            "报告不会展示旧 LLM 判定。",
-            file=sys.stderr,
+            "报告不会展示旧 LLM 判定。"
         )
     return int(gate["rc"])
 

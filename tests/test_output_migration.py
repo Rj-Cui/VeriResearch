@@ -42,12 +42,9 @@ EXPECTED_MAX = {
     "ingest.py": 5,
     "llm_verify.py": 9,
     "repair.py": 21,
-    "report.py": 2,
     "run.py": 18,
-    "storage.py": 8,
     "ui.py": 6,
     "verify.py": 3,
-    "workspace.py": 3,
 }
 
 

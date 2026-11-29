@@ -1,21 +1,21 @@
-# PROJECT: VeriResearch / 可验证调研
+# PROJECT: VeriResearch / Verifiable Research
 
-> 定位决策见 `docs/STRATEGY.md`；技术审计见 `docs/AUDIT-2026-11.md`。
+> Positioning decision: `docs/STRATEGY.md`; technical audit: `docs/AUDIT-2026-11.md`.
 
-## 一句话
+## In one sentence
 
-**给已经写好的研究报告做可核查性审计**：把「这份报告里哪些话站不住」变成一份可以逐条点开到原文快照的清单，以及一个第三方可以离线复验的证据包。
+**A verifiability audit for research reports that are already written**: it turns "which sentences in this report do not hold up" into a list where every item can be clicked through to the verbatim snapshot, plus an evidence pack that a third party can re-verify offline.
 
-## 问题
+## Problem
 
-- AI 写的报告里，引用可能是事后补的，URL 可能从没抓过，数字可能跨口径拼接。
-- 现有 deep research 产品擅长生成，不擅长证明；用户抽查 30 个链接没有时间。
-- 被客户/上级/审计追问「这个数字哪来的」时，拿不出东西。
-- 现有核查工具要么是给系统打分的 benchmark（输出分数不是证据），要么依赖结构化权威库（无法平移到开放 web）。
+- In AI-written reports, citations may be added after the fact, URLs may never have been fetched, and numbers may be stitched together across different scopes.
+- Existing deep research products are good at generating and bad at proving; users have no time to spot-check 30 links by hand.
+- When a client / manager / auditor asks "where did this number come from", there is nothing to show.
+- Existing verification tools are either benchmarks that score a system (a score is not evidence) or depend on a structured authoritative database (which cannot be ported to the open web).
 
-## 产品
+## Product
 
-**主入口：`vr audit report.md`** —— 输入一份报告 + 它的链接/参考列表，输出：
+**Main entry point: `vr audit report.md`** — give it a report plus its link/reference list, and it outputs:
 
 ```
 runs/<ts>-audit-<slug>/
@@ -28,60 +28,60 @@ runs/<ts>-audit-<slug>/
   sources.jsonl / manifest.json
 ```
 
-五个可核查结论：
+Five verifiable findings:
 
-1. 有数字的断言**有没有引用**；
-2. 引用是否**张冠李戴**（数字在别的来源里）；
-3. **数字在不在**所引来源里（编造/串行）；
-4. **方向与口径是否一致**（源说下降，报告写增长）；
-5. 多来源是否**互相矛盾**（同单位同期间同指标，数值不同）。
+1. whether assertions containing numbers **carry a citation**;
+2. whether a citation **points at the wrong source** (the number lives somewhere else);
+3. whether **the number is in** the cited source at all (fabricated / serially copied);
+4. whether **direction and scope agree** (the source says it fell, the report says it grew);
+5. whether multiple sources **contradict each other** (same unit, same period, same metric, different values).
 
-**辅助入口：`vr run --query/--urls --claims`** —— 从零生成一份带证据的报告骨架，用于自己的调研流程，不是主战场。
+**Secondary entry point: `vr run --query/--urls --claims`** — build an evidence-backed report skeleton from scratch, for your own research process; this is not the main battlefield.
 
-## 目标用户
+## Target users
 
-主目标（唯一优先）：**用 AI 写研究报告、但必须为报告内容签字的团队**。
+Primary target (the only priority): **teams that write research reports with AI but have to sign off on the content**.
 
-- 行研 / 咨询分析师：初稿 AI 写，交付前要能回答「这个数字哪来的」。
-- 投资 / 尽调研究员：多份研报交叉比对，需要说清口径差异。
-- 内容主编 / 运营负责人：发布前门禁，`vr audit` 非零退出即拦下。
-- 合规 / 风控审阅：需要可离线复验的证据包，而不是又一个链接。
+- Industry research / consulting analysts: AI writes the first draft, and before delivery they must be able to answer "where did this number come from".
+- Investment / due-diligence researchers: they cross-compare several research reports and need to explain scope differences clearly.
+- Content editors / heads of operations: a pre-publish gate where a non-zero exit from `vr audit` blocks the release.
+- Compliance / risk review: they need an evidence pack that can be re-verified offline, not yet another link.
 
-交付形态是 **agent-first**：用户在 Claude Code / Cherry Studio / DeepSeek Harness 里说「用 VeriResearch 核查这份报告」，agent 调 `vr audit` 并逐条汇报。CLI 是引擎，不是界面。
+Delivery is **agent-first**: the user says "use VeriResearch to audit this report" inside Claude Code / Cherry Studio / DeepSeek Harness, and the agent calls `vr audit` and reports back claim by claim. The CLI is the engine, not the interface.
 
-次目标：AI 研究产品的开发者（把 VeriResearch 当证据层 / 引用准确率基线）。
+Secondary target: developers of AI research products (treating VeriResearch as an evidence layer / citation-accuracy baseline).
 
-明确不服务：要「一键生成研究报告」的人（用 Kimi / GPT Researcher / OpenAI Deep Research）；要「学术文献综述」的人（用 Elicit / Consensus）；要做「通用多 agent 编排 / agent 排行榜」的人。
+Explicitly not served: people who want one-click research report generation (use Kimi / GPT Researcher / OpenAI Deep Research); people who want academic literature reviews (use Elicit / Consensus); people building general-purpose multi-agent orchestration or agent leaderboards.
 
-## 范围
+## Scope
 
-- 已有报告的事实核查（AI 生成或人写）。
-- 市场 / 竞品 / 政策 / 尽调报告的证据链构建。
-- 跨来源口径冲突检测。
-- 领域知识库与来源策略的复用。
+- Fact-checking of existing reports (AI-generated or human-written).
+- Building evidence chains for market / competitor / policy / due-diligence reports.
+- Cross-source scope-conflict detection.
+- Reuse of domain knowledge bases and source policies.
 
-## 非目标
+## Non-goals
 
-- 通用多 agent 编排平台。
-- agent 排行榜 / 通用评分平台。
-- SaaS、账号体系、云端存储。
-- 自动改写正文（只给动作清单，不替人下笔）。
-- 替代人的最终判断。
+- A general-purpose multi-agent orchestration platform.
+- Agent leaderboards / a general scoring platform.
+- SaaS, account systems, cloud storage.
+- Automatically rewriting the body text (it only gives an action list; it does not write for you).
+- Replacing a human's final judgment.
 
-## 核心指标
+## Core metrics
 
-| 指标 | 目标 | 实测（2026-11，`bench/`） |
+| Metric | Target | Measured (2026-11, `bench/`) |
 |---|---|---|
-| 注入错误检出率 | ≥ 90% | 11/11（100%，作者自编 9 用例） |
-| 误报率 | ≤ 10% | 1/16（6.25%） |
-| 已知能力边界 | 明示不粉饰 | 4/6 达到期望（2 个仍需 LLM） |
-| 每条 claim 有 V1–V3 证据 | 100% | verification.json |
-| 引文匹配率 | ≥ 90% | quote_match=exact 占比（audit 生成的引文天然 exact） |
-| `not_found` 在正文事实部分 | 0 | report.md「未通过核查」为空 |
-| 单份报告耗时 | ≤ 3 分钟（不含网络） | 3–5 秒（3 源 8 断言） |
-| 默认模型调用 | 0 次 | 0 次 |
+| Injected-error detection rate | ≥ 90% | 11/11 (100%, 9 cases written by the author) |
+| False-alarm rate | ≤ 10% | 1/16 (6.25%) |
+| Known capability boundaries | Stated openly, not glossed over | 4/6 meet expectations (2 still need an LLM) |
+| Every claim has V1–V3 evidence | 100% | verification.json |
+| Quote match rate | ≥ 90% | share of quote_match=exact (quotes produced by audit are exact by construction) |
+| `not_found` in the factual part of the body | 0 | the "failed verification" section of report.md is empty |
+| Time per report | ≤ 3 minutes (excluding network) | 3–5 seconds (3 sources, 8 assertions) |
+| Model calls by default | 0 | 0 |
 
-## 架构
+## Architecture
 
 ```
 # 核查（主）
@@ -97,21 +97,21 @@ brief -> plan -> discover -> fetch -> extract claims(host agent) -> draft
       -> independent verify -> repair -> evidence pack
 ```
 
-- 多 agent 只用于：并行取源、独立核查。
-- 抓取走本地 Scrapling / urllib，0 agent turn。
-- 核查按 claim 批，不按报告章节。
-- 知识库按需检索，不整库注入。
+- Multiple agents are used only for: parallel source collection and independent verification.
+- Fetching goes through local Scrapling / urllib, with 0 agent turns.
+- Verification runs in claim batches, not per report section.
+- The knowledge base is retrieved on demand, never injected wholesale.
 
-## 与 SuperAgent 的关系
+## Relationship to SuperAgent
 
-`D:\SuperAgent\superagent-local` 保留为实验室与参考实现。VeriResearch 只借鉴其 writer/judge 分离、自检、run folder、Scrapling 抓取和 source ledger 模式；不搬通用编排器。
+`D:\SuperAgent\superagent-local` is kept as the laboratory and reference implementation. VeriResearch borrows only its writer/judge separation, self-check, run folder, Scrapling fetching, and source ledger patterns; it does not port over the general-purpose orchestrator.
 
-## 路线图
+## Roadmap
 
-1. v0.1（已完成）：CLI + claim schema + 并行抓取 + fan-out + 快照 + 确定性核查 + 独立 LLM 核查 + 报告骨架 + 宿主包。
-2. v0.1.2（已完成）：证据链硬化（快照路径 containment、hash 重算、数字边界、published_at、ambiguous、SSRF、quote_match、来源独立性、并发核查、修复计划）。
-3. **v0.2（已完成，定位切换）**：`audit` 主入口（报告 → claim ledger → 证据包）；跨来源口径冲突检测；核查硬化（方向/否定一致性、文本重合度、hash 与状态诚实性、unsafe 口径）；可移植性（路径解析、打包、`vr` 命令）；定位与审计文档。
-4. **v0.2.1（已完成）**：公开基准 `bench/`（9 核心 + 5 已知边界用例，离线可复现）；hash 根写入 manifest + ledger 篡改检测；重复内容不冒充独立佐证；`parse_date` 月份修正；self-check 接线；`llm_verify` 摘录口径统一与陈旧判定告警。
-5. **v0.3（计划）**：用 20–50 份外部真实报告扩充 benchmark；LLM 语义复核接线（V3 默认路径）；PDF/docx 输入；`repair` 生成改写候选并重跑。
-7. v0.4：团队模式（多报告批量核查、来源库复用、复核流转记录）。
-8. v1.0：两个宿主验证 + 3 个真实任务基准 + 公开 citation accuracy 指标。
+1. v0.1 (done): CLI + claim schema + parallel fetching + fan-out + snapshots + deterministic verification + independent LLM verification + report skeleton + host packages.
+2. v0.1.2 (done): evidence-chain hardening (snapshot path containment, hash recomputation, number boundaries, published_at, ambiguous, SSRF, quote_match, source independence, concurrent verification, repair plans).
+3. **v0.2 (done, positioning shift)**: `audit` as the main entry point (report → claim ledger → evidence pack); cross-source scope-conflict detection; verification hardening (direction/negation consistency, text overlap, hash and status honesty, the unsafe definition); portability (path resolution, packaging, the `vr` command); positioning and audit documents.
+4. **v0.2.1 (done)**: public benchmark `bench/` (9 core + 5 known-boundary cases, reproducible offline); hash root written into the manifest + ledger tamper detection; duplicate content no longer posing as independent corroboration; `parse_date` month fix; self-check wired up; `llm_verify` excerpt policy unified and stale-verdict warnings.
+5. **v0.3 (planned)**: expand the benchmark with 20–50 external real reports; wire in LLM semantic verification (V3 as the default path); PDF/docx input; `repair` generates rewrite candidates and re-runs.
+7. v0.4: team mode (batch verification of many reports, source-library reuse, review-workflow records).
+8. v1.0: validation on two hosts + benchmarks for 3 real tasks + a public citation-accuracy metric.

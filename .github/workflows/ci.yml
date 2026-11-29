@@ -19,8 +19,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
     env:
-      # windows-latest 的 ANSI 代码页是 cp1252；不显式指定 UTF-8 时，
-      # 子进程 mock 会按 cp1252 解码 UTF-8 的 stdin，测试变成环境相关的红。
+      # windows-latest uses the cp1252 ANSI code page; without an explicit UTF-8 setting,
+      # a subprocess mock decodes UTF-8 stdin as cp1252 and the test turns environment-dependent.
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
     steps:

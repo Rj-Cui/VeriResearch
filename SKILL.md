@@ -1,6 +1,6 @@
 ---
 name: veriresearch
-description: Audit an existing report or article for citation problems and produce a per-claim evidence pack (source snapshots, verdicts, cross-source conflict list). 中文：核查报告事实、逐条引用核查、找编造数字/错误引用/口径冲突、生成可复验证据包。也可用于从零做一份带证据的调研。
+description: Audit an existing report or article for citation problems and produce a per-claim evidence pack (source snapshots, verdicts, cross-source conflict list). Use it to check a report's facts, verify citations claim by claim, find fabricated numbers / wrong citations / scope conflicts, and produce a re-verifiable evidence pack; it can also build an evidence-backed piece of research from scratch. （中文触发词：核查报告/文章中的引用与事实，逐条判定 claim，生成可复验证据包；也可从零做可核查调研。）
 version: 0.3.2
 license: MIT
 ---
@@ -20,8 +20,9 @@ Primary (audit mode):
 - the user needs an evidence pack: claim → verdict → source → quote → snapshot;
 - the user suspects fabricated numbers, wrong citations, or conflicting figures.
 
-Accepted inputs: `.md` / `.txt` / `.html` / `.docx` / `.pdf`（PDF 的 CJK 编码与扫描件
-需要 `pip install pypdf`，否则会明确报错而不是读出一堆乱码）。
+Accepted inputs: `.md` / `.txt` / `.html` / `.docx` / `.pdf` (PDFs with CJK encodings or
+scanned pages need `pip install pypdf`; otherwise the tool fails with a clear error instead
+of reading out a pile of garbled text).
 
 Secondary (research mode):
 - the user has no report yet and wants one built from a claim ledger;
@@ -189,7 +190,7 @@ runs/<run-id>/
 - Never treat a URL, a search snippet, or a model's memory as evidence.
 - Never treat a 404/error page as a source; if a fetch failed, say the source is
   missing instead of quoting around it.
-- Never mix statistical scopes (e.g. 495.50 亿 vs 约 440 亿) without recording
+- Never mix statistical scopes (e.g. 495.50 亿 vs about 440 亿) without recording
   both and their definitions. A detected conflict is **not** resolved by
   averaging or by picking one silently.
 - Never keep an unsupported claim as a fact; label it inference, unverified, or remove it.

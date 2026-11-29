@@ -1,27 +1,28 @@
-# VeriResearch / 可验证调研
+# VeriResearch / Verifiable Research
 
-> 不是「再多写一份带引用的报告」，而是回答一个更硬的问题：**这份报告里哪些话站不住？**
-> 每一条事实要么能点开到一个**运行时快照**里的一段**原文**，要么被明确标为「没找到依据」。
+> Not "one more report with citations", but a harder question: **which sentences in this report don't hold up?**
+> Every fact either points to a **verbatim passage** inside a **runtime snapshot**, or is explicitly marked "no supporting evidence found".
 
-VeriResearch 是一个本地优先的**报告核查器**：输入一份已经写好的报告（AI 写的或人写的）+ 它的链接，输出逐条证据、问题清单、口径冲突和可离线复验的证据包。它不试图做通用多 agent 编排平台，也**不**以「生成研究报告」为主业。
+VeriResearch is a local-first **report auditor**: give it an already-written report (AI-written or human-written) plus its links, and it outputs per-claim evidence, a problem list, scope conflicts, and an evidence pack that can be re-verified offline. It does not try to be a general-purpose multi-agent orchestration platform, and generating research reports is **not** its main business.
 
-- 定位决策：[`docs/STRATEGY.md`](docs/STRATEGY.md)
-- 技术审计（哪些承诺以前是假的、已修了什么）：[`docs/AUDIT-2026-11.md`](docs/AUDIT-2026-11.md)
-- 同类项目一手对比：[`research/competitor-scan-2026-11.md`](research/competitor-scan-2026-11.md)
+- Positioning decision: [`docs/STRATEGY.md`](docs/STRATEGY.md)
+- Technical audit (which promises used to be false, and what has been fixed): [`docs/AUDIT-2026-11.md`](docs/AUDIT-2026-11.md)
+- First-hand comparison with peer projects: [`research/competitor-scan-2026-11.md`](research/competitor-scan-2026-11.md)
 
-## 它解决什么问题
+## What problem it solves
 
-AI 写的报告里，最常见的问题不是「写得不好」，而是：
+In AI-written reports, the most common problem is not "bad writing"; it is:
 
-1. **有数字、没引用**；
-2. **引用张冠李戴**——数字在 A 来源里，报告标了 B；
-3. **数字根本不在所引来源里**（编造或串行）；
-4. **方向反了**——来源说下降，报告写增长；
-5. **口径冲突**——同一个指标，三个来源三个数，报告悄悄取了一个。
+1. **numbers with no citation**;
+2. **mis-attributed citations** — the number lives in source A but the report points at B;
+3. **the number is not in the cited source at all** (fabricated or carried over from another row);
+4. **the direction is reversed** — the source says it fell, the report says it grew;
+5. **conflicting scopes** — one metric, three sources, three numbers, and the report quietly picks one.
 
-这些用 eyeball 抽查 30 个链接是查不完的。VeriResearch 把它们自动化，并留下证据。
+Eyeballing 30 links cannot catch these. VeriResearch automates them and leaves the evidence behind.
 
-一次真实核查（`examples/market-research/bad-report.md`，3 个真实来源，8 条断言，5 秒内完成）：
+A real audit (`examples/market-research/bad-report.md`, 3 real sources, 8 assertions, completed in under 5 seconds).
+The sample output below is in Chinese because the input report is in Chinese:
 
 ```
 事实性断句：8 条        报告自带引用：88%
@@ -40,25 +41,25 @@ c7  营业收入同比下降 29.37% [1]              contradicted
     → 结论不是「谁对谁错」，而是报告必须并列说明口径
 ```
 
-完整输出见 [`examples/market-research/audit-example.md`](examples/market-research/audit-example.md)。
+Full output: [`examples/market-research/audit-example.md`](examples/market-research/audit-example.md).
 
-## 适合谁 / 不适合谁
+## Who it is for / who it is not for
 
-**适合**（详见 [`docs/STRATEGY.md`](docs/STRATEGY.md)）：
+**Suitable for** (details in [`docs/STRATEGY.md`](docs/STRATEGY.md)):
 
-- 行研 / 咨询分析师：AI 出初稿，交付前要能回答「这个数字哪来的」。
-- 投资 / 尽调研究员：多份研报交叉比对，要能说清口径差异。
-- 内容主编 / 运营：发布前门禁，`vr audit` 非零退出即拦下。
-- 合规 / 风控审阅：需要可离线复验的证据包，不是又一个链接。
-- AI 研究产品开发者：需要一个「引用是否站得住」的本地基线。
+- Industry research / consulting analysts: AI produces the first draft, and before delivery they must be able to answer "where did this number come from".
+- Investment / due-diligence researchers: they cross-compare several research reports and must explain scope differences clearly.
+- Content editors / operations: a pre-publish gate where a non-zero `vr audit` exit blocks the release.
+- Compliance / risk review: they need an evidence pack that can be re-verified offline, not another link.
+- AI research product developers: they need a local baseline for "do the citations hold up".
 
-**不适合**：
+**Not suitable for**:
 
-- 想一键生成研究报告的人 → 用 Kimi / GPT Researcher / OpenAI Deep Research，它们在生成上强得多。
-- 想找学术文献的人 → 用 Elicit / Consensus。
-- 想找通用 agent 编排平台 / 排行榜的人 → 这是别人的战场。
+- People who want one-click research report generation → use Kimi / GPT Researcher / OpenAI Deep Research, which are far stronger at generation.
+- People looking for academic literature → use Elicit / Consensus.
+- People looking for a general-purpose agent orchestration platform or leaderboard → that is someone else's battlefield.
 
-## 快速开始
+## Quick start
 
 ```bash
 # 0. 安装（核心零依赖；Python ≥ 3.10）
@@ -74,30 +75,30 @@ vr audit --report report.md
 cat runs/<run-id>/outputs/audit.md
 ```
 
-支持的输入：`.md` / `.txt` / `.html` / `.docx` / `.pdf`（docx 用标准库解析；PDF 在缺少
-解析库或遇到 CJK/CID 编码、扫描件时会明确报错并给建议，不会读出一堆乱码）。
+Supported inputs: `.md` / `.txt` / `.html` / `.docx` / `.pdf` (docx is parsed with the standard library; when a PDF parser is missing,
+or the PDF uses CJK/CID encodings or is a scan, it fails with a clear error and a suggestion instead of reading out a pile of garbled text).
 
-离线复用已抓好的快照：
+Reusing already-fetched snapshots offline:
 
 ```bash
 vr audit --report report.md --run runs/<id> --no-fetch
 ```
 
-报告里没有链接时，先给来源清单：
+When the report has no links, supply a source list first:
 
 ```bash
 vr audit --report report.md --urls urls.txt
 ```
 
-`urls.txt` 每行 `标题<TAB>URL` 或只有 URL。
+Each line of `urls.txt` is `title<TAB>URL` or just the URL.
 
-### 语义复核（V3）：用「你正在用的模型」，不需要 API key
+### Semantic review (V3): use "the model you are already running", no API key needed
 
-确定性核查只判「字面、数值、方向、口径词、出处」。**四舍五入、口径措辞、夸大表述、比较级方向写反**
-这类问题只有模型能判。默认 `--llm auto`：配置了外部复核模型就用它，没配置就**自动生成一份宿主复核包**
-（不假装跑过，也不静默跳过）。
+Deterministic checks only judge "literal text, values, direction, scope words, provenance". Problems such as **rounding, scope phrasing,
+exaggeration, or a reversed comparison** can only be judged by a model. The default is `--llm auto`: if an external verifier is configured it is
+used, otherwise a **host review pack is generated automatically** (it neither pretends to have run nor silently skips).
 
-**宿主模式（推荐，零 key）**：让宿主 agent / 子代理当复核者，它用的就是你当前会话的模型。
+**Host mode (recommended, zero keys)**: let the host agent / a subagent act as the verifier; it uses the model of your current session.
 
 ```bash
 # 1) 生成确定性结论 + 复核包
@@ -113,55 +114,55 @@ vr verify-host --run <id> --verdicts runs/<id>/llm-verification/host/verdicts.js
 # 或：vr audit --report report.md --run <id> --no-fetch --llm host --verdicts <file>
 ```
 
-- 复核包默认列出**全部事实 claim**（确定性层无法知道哪条 supported 其实是错的，
-  例如把「A 高于 B」写反）；`--only-unsafe` 只收不确定项，省 token 但会漏。
-- `claim_id` 必须对得上；判定比确定性更**严格**才生效，更宽松的会被忽略并记录原因。
-- **每条 verdict 必须带 `claim_sha256`**（在 `pack.md` 对应 claim 的指纹行里，`jobs.json`
-  也有）：它把判定绑定到"这一版 claim 文本 + 引文 + 来源"。缺指纹、指纹不匹配、或 claim
-  不在包里（跨 run / 旧包 / `--only-unsafe` 之外的 claim）都会被拒绝。
-- **坏行整体拒绝**：`verdicts.jsonl` 里只要有一行 JSON 坏 / verdict 非法 / claim_id 未知 /
-  重复 claim_id，整份文件不会被应用（退出码非零，不改任何 ledger）；确实要部分应用时加
-  `--allow-partial`（`merge_host_verdicts(..., allow_partial=True)`）。
-- 缺失的 claim 保留确定性结论并标 `llm_verdict=skipped`（不覆盖原来的 `checked_by`）。
-- **多子代理逐个回填会累积**：先合并 A 的判定，再合并 B 时 A 的判定保留（以
-  `claims.llm-verified.jsonl` 为基线），不会互相覆盖。
-- 子代理与写作者上下文隔离，满足 writer ≠ judge。
-- 快照哈希/锚定在回填时失效 → 该条不授予 V3，证据级降 V1 并提示 `re-run verify`。
+- By default the review pack lists **every fact claim** (the deterministic layer cannot know which supported claim is actually wrong,
+  e.g. a reversed "A is higher than B"); `--only-unsafe` narrows it to uncertain items only, saving tokens at the cost of misses.
+- `claim_id` must match; a verdict only takes effect if it is **stricter** than the deterministic one, and a more lenient one is ignored with the reason recorded.
+- **Every verdict must carry `claim_sha256`** (on the fingerprint line of the matching claim in `pack.md`, also present in `jobs.json`):
+  it binds the verdict to "this version of the claim text + quote + source". A missing fingerprint, a mismatched fingerprint, or a claim
+  that is not in the pack (cross-run / old pack / a claim outside `--only-unsafe`) is rejected.
+- **A bad line rejects the whole file**: if `verdicts.jsonl` contains a single bad JSON line, an illegal verdict, an unknown `claim_id`, or a
+  duplicate `claim_id`, the entire file is not applied (non-zero exit code, no ledger is changed); to apply partially anyway, add
+  `--allow-partial` (`merge_host_verdicts(..., allow_partial=True)`).
+- A missing claim keeps its deterministic conclusion and is marked `llm_verdict=skipped` (the original `checked_by` is not overwritten).
+- **Backfilling from several subagents accumulates**: A's verdicts are merged first and are kept when B's are merged later
+  (`claims.llm-verified.jsonl` is the baseline); they do not overwrite each other.
+- Subagents are context-isolated from the writer, satisfying writer ≠ judge.
+- If the snapshot hash/anchor is invalid at backfill time → that claim is not granted V3, its evidence level drops to V1, and `re-run verify` is suggested.
 
-**外部模式（有 key/CLI 时）**：
+**External mode (with a key/CLI)**:
 
 ```bash
 vr audit --report report.md --llm command --llm-command 'your-cli'   # prompt 走 stdin
 vr audit --report report.md --llm openai                             # 需 OPENAI_API_KEY
 ```
 
-实测：比较级方向写反（「B 高于 A」vs 来源「A 高于 B」）确定性判 supported，
-**宿主 V3 复核判 contradicted**，证据在 `runs/20261124-224318-host-v3-demo/` 与
-[`bench/RESULTS-semantic.md`](bench/RESULTS-semantic.md)。
+Measured: with a reversed comparison ("B is higher than A" in the report vs "A is higher than B" in the source) the deterministic pass judges
+supported, while **the host V3 review judges contradicted**; evidence is in `runs/20261124-224318-host-v3-demo/` and
+[`bench/RESULTS-semantic.md`](bench/RESULTS-semantic.md).
 
-### 修复闭环
+### Repair loop
 
 ```bash
 python scripts/repair.py --run <id> --json            # 每条问题 claim 的改写候选
 python scripts/repair.py --run <id> --apply safest    # 应用安全候选并自动重跑核查
 ```
 
-`--apply` 只写 `claims/claims.repaired.jsonl`，**不会覆盖**你的原始 ledger，也不会自动改写
-报告正文；应用后如果某条判定变差会自动回滚该条。
+`--apply` only writes `claims/claims.repaired.jsonl`; it **does not overwrite** your original ledger and does not rewrite the report
+body. If a claim's verdict gets worse after applying, that claim is rolled back automatically.
 
-### 真实报告基准（dev split）
+### Real-report benchmark (dev split)
 
 ```bash
 vr bench-real --cases-dir bench/real/cases --labels gold          # 表格
 vr bench-real --cases-dir bench/real/cases --labels gold --json   # 机器可读
 ```
 
-- 6 份真实写法报告 × 35 条双人标注（κ=0.797），引用真实网页快照，离线可跑。
-- 首跑：`unsafe_recall 0.778 (7/9)`、`false_alarm 0.154 (4/26)`、冲突 6/6、数字类检出 3/3；
-  期间类 1/3、无数值陈述误报 2/6 —— **这是 dev split，不能当公开准确率**。
-- 规范/限制/已知缺口：[`bench/real/spec.md`](bench/real/spec.md)｜结果与复现：[`bench/real/RESULTS.md`](bench/real/RESULTS.md)。
+- 6 reports written the way real reports are written × 35 double-annotated items (κ=0.797), citing real web snapshots, runnable offline.
+- First run: `unsafe_recall 0.778 (7/9)`, `false_alarm 0.154 (4/26)`, conflicts 6/6, numeric-class detection 3/3;
+  period class 1/3, false alarms on non-numeric statements 2/6 — **this is the dev split and must not be read as a public accuracy rate**.
+- Spec/limits/known gaps: [`bench/real/spec.md`](bench/real/spec.md) | results and reproduction: [`bench/real/RESULTS.md`](bench/real/RESULTS.md).
 
-### 发布门禁（`vr gate`，CI/宿主）
+### Release gate (`vr gate`, CI/host)
 
 ```bash
 vr gate --run <run> --profile research                       # 绝对阈值
@@ -169,13 +170,13 @@ vr gate --run <run> --baseline .github/audit-baseline.json   # 增量：只拦�
 vr gate --run <run> --mode host                              # 宿主用：一行 JSON
 ```
 
-- 退出码：0 可发布 / 1 阻止 / 2 无法评估（数据缺失不会静默放行）。
-- profile：`research`（未证实 ≤30%）、`due-diligence`（≤15%）、`compliance`（=0，冲突/未引用/V1 都拦）。
-- **增量基线**是能进 CI 的关键：历史遗留问题只告警，PR 只对"新增问题/回归"红灯。
-- 模板：[`docs/CI-GATE.md`](docs/CI-GATE.md) · [`examples/ci/audit-gate.yml`](examples/ci/audit-gate.yml)
-  · [`.github/actions/audit-gate/action.yml`](.github/actions/audit-gate/action.yml) · [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml)。
+- Exit codes: 0 publishable / 1 blocked / 2 cannot evaluate (missing data is never silently let through).
+- profile: `research` (unverified ≤30%), `due-diligence` (≤15%), `compliance` (=0; conflicts / uncited / V1 all block).
+- The **incremental baseline** is the key to getting this into CI: legacy issues only warn, and a PR turns red only for "new problems / regressions".
+- Templates: [`docs/CI-GATE.md`](docs/CI-GATE.md) · [`examples/ci/audit-gate.yml`](examples/ci/audit-gate.yml)
+  · [`.github/actions/audit-gate/action.yml`](.github/actions/audit-gate/action.yml) · [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml).
 
-### 证据包：导出 / 离线验包 / 包外锚
+### Evidence pack: export / offline verification / external anchor
 
 ```bash
 vr evidence root   --run <id>                     # 证据根 pack_root
@@ -185,15 +186,15 @@ vr evidence verify pack.zip --expect-root sha256:…   # 用包外锚校验
 vr evidence anchor pack.zip                       # 打印一行可粘贴的锚（写进 git commit/工单/邮件）
 ```
 
-- 验证链：快照实际哈希 vs ledger `content_hash` → `sources_sha256` vs manifest → manifest 锚 vs ledger →
-  包根哈希 → zip 内 `PACK.json` 逐文件 sha256。任何一项不一致即 rc=1。
-- **包外锚**：把 `pack_root`（或 `zip_sha256`）记录到**包外**，就能识破"快照 + ledger + manifest
-  一起自洽重写"的整包伪造——实测：只验包内 rc=0，带 `--expect-root` rc=1（anchor-mismatch）。
-- 规范与威胁模型：[`docs/evidence-pack-v1.md`](docs/evidence-pack-v1.md)。
+- Verification chain: actual snapshot hash vs ledger `content_hash` → `sources_sha256` vs manifest → manifest anchor vs ledger →
+  pack root hash → per-file sha256 from `PACK.json` inside the zip. Any mismatch gives rc=1.
+- **External anchor**: record `pack_root` (or `zip_sha256`) **outside the pack**, and a whole-pack forgery that self-consistently rewrites
+  "snapshot + ledger + manifest" together becomes detectable — measured: verifying only the pack internals gives rc=0, while `--expect-root` gives rc=1 (anchor-mismatch).
+- Spec and threat model: [`docs/evidence-pack-v1.md`](docs/evidence-pack-v1.md).
 
-### 核查 VeriResearch 自己生成的报告
+### Auditing reports generated by VeriResearch itself
 
-VeriResearch 的报告用 `[cN]` 标记引用 claim。核查它时用 `--ledger` 把 `[cN]` 映射回来源：
+VeriResearch reports mark cited claims with `[cN]`. To audit one of them, use `--ledger` to map `[cN]` back to sources:
 
 ```bash
 vr audit --report runs/<id>/outputs/report.md \
@@ -201,11 +202,11 @@ vr audit --report runs/<id>/outputs/report.md \
   --ledger runs/<id>/claims/claims.jsonl
 ```
 
-> 研究模式的 run 自带 `outputs/report.md` 和它的 `claims.verified.jsonl` / `verification.*`。
-> 直接 `--run` 复跑会覆写这些证据文件，所以默认会被拒绝（退出码 2）；先复制一份 run，
-> 或确实要就地重查时显式加 `--in-place`。
+> Research-mode runs come with their own `outputs/report.md` and its `claims.verified.jsonl` / `verification.*`.
+> Re-running directly with `--run` would overwrite these evidence files, so it is refused by default (exit code 2); copy the run first,
+> or add `--in-place` explicitly when you really do want to re-check in place.
 
-### 从零做一份带证据的调研（辅助入口）
+### Building an evidence-backed research report from scratch (secondary entry point)
 
 ```bash
 vr init --slug market-research
@@ -215,57 +216,57 @@ vr verify --run runs/<id> --claims claims.jsonl
 vr report --run runs/<id> --title "市场调研"
 ```
 
-一条命令跑前四步：
+One command runs the first four steps:
 
 ```bash
 vr run --slug demo --urls urls.txt --claims claims.jsonl --title "Demo"
 ```
 
-**注意**：在这条路径上 claim ledger 需要由宿主 agent（或人）**逐字**从快照里摘引文。
-主流程 `vr audit` 不需要这么做 —— 它自己从快照里切引文。
+**Note**: on this path the claim ledger has to be filled by the host agent (or a human) with quotes excerpted **verbatim** from the
+snapshots. The main `vr audit` flow does not need this — it cuts quotes from the snapshots itself.
 
-## 它到底检查什么
+## What it actually checks
 
-| 结论 | 判定 | 确定性 | 说明 |
+| Finding | Check | Deterministic | Notes |
 |---|---|---|---|
-| 有没有引用 | `audit.uncited` | ✅ | 有单位数字的句子没标来源 |
-| 引用是否张冠李戴 | `audit.citation_mismatch` | ✅ | 数字不在所引快照里，但在另一个来源里 → 给出应改的来源 |
-| 数字在不在源里 | `not_found` | ✅ | 引文无法定位到快照中的数字锚点 |
-| 方向是否一致 | `contradicted` | ✅ | 增长/下降、否定词与来源相反 |
-| 口径是否冲突 | `outputs/conflicts.md` | ✅ | 同单位 + 同期间 + 同名指标 + 不同数值 + 不同来源 |
-| 统计口径词 | `partially_supported` + note | ✅ | 来源限定「规模以上 / 重点平台 / 上市公司」，断言却没写 |
-| 四舍五入的引用 | `partially_supported` + note | ✅ 近似告警 | `12.35` 写成 `约 12.4` → 找出最近数字并标注差异，不当作精确支持 |
-| 引文是否逐字 | `quote_match` = `exact`/`fuzzy`/`none` | ✅ | 引文由程序从快照切片，`exact` 是构造结果；`fuzzy`（≥0.9 但不是连续子串）只算证据不足，**不判 supported** |
-| 快照是否被改过 | `snapshot_hash_verified` | ✅ | sha256 重算 |
-| 语义是否真的支持 | `evidence_level` = V3 | ❌ 需 LLM | 独立 LLM 复核，读不到报告与作者推理 |
+| Is it cited | `audit.uncited` | ✅ | a sentence containing a number with a unit has no source attached |
+| Is the citation mis-attributed | `audit.citation_mismatch` | ✅ | the number is not in the cited snapshot but is in another source → suggests the source to switch to |
+| Is the number in the source | `not_found` | ✅ | the quote cannot be localized to a numeric anchor in the snapshot |
+| Does the direction agree | `contradicted` | ✅ | growth/decline or a negation is the opposite of the source |
+| Do the scopes conflict | `outputs/conflicts.md` | ✅ | same unit + same period + same metric + different values + different sources |
+| Statistical scope words | `partially_supported` + note | ✅ | the source is limited to 「规模以上 / 重点平台 / 上市公司」 but the assertion omits it |
+| Rounded citations | `partially_supported` + note | ✅ approximate warning | `12.35` written as `about 12.4` → finds the nearest number and flags the difference; not treated as exact support |
+| Is the quote verbatim | `quote_match` = `exact`/`fuzzy`/`none` | ✅ | quotes are sliced from the snapshot by the program, so `exact` is a construction result; `fuzzy` (≥0.9 but not a contiguous substring) counts only as insufficient evidence and is **not judged supported** |
+| Has the snapshot been modified | `snapshot_hash_verified` | ✅ | sha256 recomputed |
+| Does it really support it semantically | `evidence_level` = V3 | ❌ needs an LLM | independent LLM review that cannot see the report or the author's reasoning |
 
-证据级别：
+Evidence levels:
 
-- **V1**：快照存在（路径 containment + hash 重算）且引文匹配；
-- **V2**：V1 + 值/期间/单位/数字 + 方向一致 + 文本重合；
-- **V3**：V2 + 独立 LLM 判定 supported + hash 校验通过；
-- **V4**（规划）：高风险 claim 需要第二个独立来源或显式冲突记录。
+- **V1**: the snapshot exists (path containment + hash recomputation) and the quote matches;
+- **V2**: V1 + value/period/unit/number + direction agreement + text overlap;
+- **V3**: V2 + an independent LLM judging supported + hash verification passing;
+- **V4** (planned): a high-stakes claim needs a second independent source or an explicit conflict record.
 
-## 基准：它到底有多准
+## Benchmark: how accurate is it really
 
-不是"我们觉得准"，是**离线可复现的实测**：
+Not "we think it is accurate", but **offline-reproducible measurements**:
 
 ```bash
 python scripts/bench.py          # 或：vr bench
 ```
 
-| 指标 | 实测 | 说明 |
+| Metric | Measured | Notes |
 |---|---|---|
-| 注入错误检出率 | **11/11（100%）** | 编造数字 / 张冠李戴 / 方向反转 / 单位期间错配 / 无引用 / 口径冲突 |
-| 误报率 | **1/16（6.25%）** | 16 个正确引用对照中 15 个判为 supported；跨语言 1 条降级为 partially_supported，按定义计入误报 |
-| 已知能力边界 | 4/6 达到期望 | 剩下 2 个（四舍五入、比较级方向）由 V3 语义复核兜底，见 [`bench/RESULTS-semantic.md`](bench/RESULTS-semantic.md) |
+| Injected-error detection rate | **11/11 (100%)** | fabricated numbers / mis-attributed citations / reversed direction / unit-period mismatches / missing citations / scope conflicts |
+| False-alarm rate | **1/16 (6.25%)** | of 16 correctly cited controls, 15 are judged supported; 1 cross-lingual item is downgraded to partially_supported and counts as a false alarm by definition |
+| Known capability boundaries | 4/6 meet expectations | the remaining 2 (rounding, comparison direction) are backstopped by V3 semantic review, see [`bench/RESULTS-semantic.md`](bench/RESULTS-semantic.md) |
 
-**必须说清楚**：核心用例由项目作者编写、只有 9 个，只能证明「实现没有明显退化」，
-**不代表外部真实报告的检出率**；已知边界用例（`informational`）故意保留在基准里计量，
-而不是从分母里删掉。完整结果见 [`bench/RESULTS.md`](bench/RESULTS.md)，
-边界清单见 [`docs/AUDIT-2026-11.md`](docs/AUDIT-2026-11.md) 第 9–10 节。
+**To be clear**: the core cases were written by the project author, there are only 9 of them, and they can only show that "the implementation has not obviously
+regressed"; they **do not represent the detection rate on external real reports**. Known-boundary cases (`informational`) are deliberately kept in the benchmark so they are
+counted, rather than removed from the denominator. Full results: [`bench/RESULTS.md`](bench/RESULTS.md),
+boundary list: [`docs/AUDIT-2026-11.md`](docs/AUDIT-2026-11.md) sections 9–10.
 
-## 输出结构
+## Output layout
 
 ```
 runs/<timestamp>-<slug>/
@@ -285,21 +286,21 @@ runs/<timestamp>-<slug>/
   logs/ self-check/ sources/
 ```
 
-退出码（可做 CI / 发布前门禁；`vr audit`、`python scripts/audit.py`、`python scripts/run.py audit` 三处一致）：
-`0` 没有不安全结论；`1` 发现问题（未引用 / 张冠李戴 / 编造 / 方向反转 / 跨源冲突 / 证据不足
-`partially_supported` / 部分来源缺失）；`2` 无法核查（报告不存在、无来源、无可用快照、参数错误）。
+Exit codes (usable for CI / a pre-publish gate; identical across `vr audit`, `python scripts/audit.py` and `python scripts/run.py audit`):
+`0` no unsafe findings; `1` problems found (uncited / mis-attributed / fabricated / reversed direction / cross-source conflict / insufficient
+evidence `partially_supported` / some sources missing); `2` unable to audit (report missing, no sources, no usable snapshot, bad arguments).
 
-## 宿主形态：skill + CLI
+## Host form: skill + CLI
 
-VeriResearch 是 **skill-first**：
+VeriResearch is **skill-first**:
 
-- 根目录 `SKILL.md` 是源文件，定义核查流程与硬规则；
-- `python scripts/build_hosts.py` 生成两个宿主包：
-  - `hosts/claude-code/`：Claude Code 插件（`.claude-plugin/plugin.json` + `/veriresearch` 命令 + skill）；
-  - `hosts/cherry/skills/veriresearch/`：Cherry skill 目录。
-- 它**不是 MCP server**，也不绑定具体模型；LLM 复核可以是任意 CLI 或 OpenAI-compatible API。
+- the root `SKILL.md` is the source of truth, defining the audit workflow and the hard rules;
+- `python scripts/build_hosts.py` generates two host packages:
+  - `hosts/claude-code/`: the Claude Code plugin (`.claude-plugin/plugin.json` + the `/veriresearch` command + the skill);
+  - `hosts/cherry/skills/veriresearch/`: the Cherry skill directory.
+- it is **not an MCP server** and is tied to no specific model; the LLM review can be any CLI or any OpenAI-compatible API.
 
-安装到 Cherry Studio：
+Installing into Cherry Studio:
 
 ```powershell
 python scripts/build_hosts.py
@@ -307,112 +308,112 @@ Copy-Item -Recurse -Force D:\VeriResearch\hosts\cherry\skills\veriresearch `
   "$env:APPDATA\CherryStudio\Data\Skills\veriresearch"
 ```
 
-安装到 Claude Code：
+Installing into Claude Code:
 
 ```powershell
 Copy-Item -Recurse -Force D:\VeriResearch\hosts\claude-code\skills\veriresearch `
   "$HOME\.claude\skills\veriresearch"
 ```
 
-装好后在对话里说「用 VeriResearch 核查这份报告」，或 `/veriresearch`。
+Once installed, say "use VeriResearch to audit this report" in the conversation, or use `/veriresearch`.
 
-## 存储位置
+## Storage location
 
-默认写到 `<项目目录>/runs`（仓库本身）或 `~/VeriResearch/runs`（复制到别处时）。
-解析顺序：`--root` → `VERIRESEARCH_OUTPUT_ROOT` → `config/local.json` 的 `output_root`
-→ 仓库内 `runs/` → `~/VeriResearch/runs`。非交互环境会打印最终目录，不会静默落盘。
+By default it writes to `<project dir>/runs` (the repository itself) or `~/VeriResearch/runs` (when copied elsewhere).
+Resolution order: `--root` → `VERIRESEARCH_OUTPUT_ROOT` → `output_root` in `config/local.json`
+→ `runs/` inside the repository → `~/VeriResearch/runs`. Non-interactive environments print the final directory instead of silently writing somewhere.
 
-## 大型抓取 / 多任务
+## Large-scale fetching / many tasks
 
-- 抓取是确定性的：`vr fetch` 用本地多 worker 并行、按域名限流、重试、内容 hash 去重，**0 agent turn**。
-- 需要「在站内搜索、判断、抽取结构化事实」时用 `scripts/fanout.py`：一个任务一个 agent，输出 `outputs/<task-id>.md`。
-- 纯页面抓取不要用 agent。
+- Fetching is deterministic: `vr fetch` runs locally in parallel with multiple workers, rate-limits per domain, retries, and deduplicates by content hash, with **0 agent turns**.
+- When you need to "search within a site, judge, and extract structured facts", use `scripts/fanout.py`: one agent per task, output to `outputs/<task-id>.md`.
+- Do not use an agent for plain page fetching.
 
-## 安全与已知边界
+## Safety and known boundaries
 
-- **快照可信**：verify 只接受 `runs/<id>/snapshots/` 下的路径，并重算 sha256；
-  路径穿越或 hash 不一致 → `not_found`。
-- **hash 根锚定**：抓取时把每个快照的 hash 写入 `manifest.json`（外加 `sources_sha256`）。
-  `sources.jsonl` 和 `snapshots/` 在同一可写目录里，只靠 ledger 自证是没用的；两份对不上 →
-  判 `ledger-mismatch`（`not_found`），证据级别最高 V1。
-- **重复内容不冒充独立佐证**：同一份字节被两个 URL 提供时，后者的 claim 标 `duplicate_of`，
-  证据级别降到 V1，notes 写明「not independent corroboration」。
-- **状态诚实**：抓不到真实 HTTP 状态码就记 `status: unknown`，不伪装成 200；
-  明显错误页（404/403/验证页）会被识别并拒绝进入证据链。
-- **数字/期间/单位**：`value=5` 不匹配 `1500`；claim 中的数字必须在引文中出现；
-  `亿元/亿`、`万人/万` 视为同一单位。
-- **方向/否定**：claim 与引文的方向词相反（增长 vs 下降、含否定）→ `contradicted`。
-- **统计口径**：来源限定「规模以上 / 重点平台 / 上市公司 / 样本」而断言没写 → `partially_supported`。
-- **中文数字**：`百分之三十`、`三成`、`三千五百万` 会归一成数字后再比对。
-- **近似引用**：找不到精确数字时，±1% 以内的最近数字只给「近似」降级，不会被当成精确支持。
-- **时效**：能从 HTML meta/JSON-LD 提取 `published_at` 时检查 freshness；
-  提取不到会标 `freshness unchecked`，不假装已验证。
-- **自检**：`report` / `audit` 生成物会写 `self-check/*-check.json`（存在性、编码、长度、标题）。
-- **SSRF**：默认拒绝 http(s) 的 private/loopback/link-local 地址；
-  内网调研需显式设 `fetch.allow_private_networks=true`。
-- **来源独立性**：统计 unique domains/publishers、重复内容组、每来源被引用次数。
-- **仍未做**：retraction/DOI 检查、URL 可达性复检、强制第二来源、外部报告扩充的 benchmark（进行中）。
-- **LLM 复核是建议，不是保证**：它只读 claim + quote + snapshot；`ambiguous` 留给人工。
+- **Snapshots are trusted only as verified**: verify accepts only paths under `runs/<id>/snapshots/` and recomputes sha256;
+  path traversal or a hash mismatch → `not_found`.
+- **hash root anchoring**: at fetch time every snapshot's hash is written into `manifest.json` (plus `sources_sha256`).
+  `sources.jsonl` and `snapshots/` live in the same writable directory, so a ledger proving itself is useless; if the two do not line up →
+  `ledger-mismatch` (`not_found`), and the evidence level is capped at V1.
+- **Duplicate content does not pose as independent corroboration**: when the same bytes are served by two URLs, the latter's claims are marked `duplicate_of`,
+  the evidence level drops to V1, and the notes say "not independent corroboration".
+- **Status honesty**: when the real HTTP status code cannot be obtained it records `status: unknown` instead of pretending it is 200;
+  obvious error pages (404/403/verification pages) are detected and kept out of the evidence chain.
+- **Numbers/periods/units**: `value=5` does not match `1500`; numbers in the claim must appear in the quote;
+  `亿元/亿` and `万人/万` are treated as the same unit.
+- **Direction/negation**: the claim's direction words are the opposite of the quote's (growth vs decline, a negation) → `contradicted`.
+- **Statistical scope**: the source is limited to 「规模以上 / 重点平台 / 上市公司 / 样本」 but the assertion omits it → `partially_supported`.
+- **Chinese numerals**: `百分之三十`, `三成`, `三千五百万` are normalized into numbers before comparison.
+- **Approximate quotes**: when no exact number is found, the nearest number within ±1% only gets an "approximate" downgrade; it is never treated as exact support.
+- **Freshness**: freshness is checked when `published_at` can be extracted from HTML meta/JSON-LD;
+  when it cannot, it is marked `freshness unchecked` instead of pretending it was verified.
+- **Self-check**: `report` / `audit` artifacts write `self-check/*-check.json` (existence, encoding, length, headings).
+- **SSRF**: http(s) private/loopback/link-local addresses are rejected by default;
+  intranet research requires explicitly setting `fetch.allow_private_networks=true`.
+- **Source independence**: counts unique domains/publishers, duplicate-content groups, and how often each source is cited.
+- **Still not done**: retraction/DOI checks, URL reachability re-checks, mandatory second sources, and a benchmark expanded with external reports (in progress).
+- **LLM review is a suggestion, not a guarantee**: it only reads the claim + quote + snapshot; `ambiguous` is left to a human.
 
-## 工程与 CI
+## Engineering and CI
 
-- 核心零第三方依赖（只用标准库）；`scrapling`（抓取后端）与 `pypdf`（PDF）都是可选。
-- 单元测试：`python -m unittest discover -s tests`（694 条，不联网）。
-- 基准门禁：`python scripts/bench.py`（recall / false alarm 低于阈值即非零退出）。
-- CI：`.github/workflows/ci.yml` 在 Ubuntu + Windows × Python 3.10–3.13 上跑测试与基准，
-  并验证基准可复现（跑两次结果必须一致）。
-- Lint（可选）：`pip install ruff && ruff check scripts tests`（配置在 `pyproject.toml`）。
-- 初始化了 git 仓库；`runs/`、`config/local.json` 不纳入版本控制。
+- The core has zero third-party dependencies (standard library only); `scrapling` (the fetch backend) and `pypdf` (PDF) are both optional.
+- Unit tests: `python -m unittest discover -s tests` (694 tests, no network).
+- Benchmark gate: `python scripts/bench.py` (non-zero exit when recall / false alarm falls below the threshold).
+- CI: `.github/workflows/ci.yml` runs the tests and the benchmark on Ubuntu + Windows × Python 3.10–3.13,
+  and verifies benchmark reproducibility (two runs must produce identical results).
+- Lint (optional): `pip install ruff && ruff check scripts tests` (configuration in `pyproject.toml`).
+- A git repository is initialized; `runs/` and `config/local.json` are not version-controlled.
 
-## 设计原则
+## Design principles
 
-1. **Audit-first**：先证明「这份报告站不住的地方」，再谈生成。
-2. **No snapshot, no evidence**：没有运行时快照的 URL 不算证据。
-3. **引文由程序切**：quote 是快照的子串，消灭「手抄引文」与「引文美化」。
-4. **Deterministic first**：数字/单位/期间/方向/hash/冲突先用代码判；模型只做语义判断。
-5. **Writer ≠ judge**：核查者不能是写作者，也读不到报告与作者推理。
-6. **Local-first**：快照、claim、run 记录都在本地；云模型只拿到必要片段。
-7. **Thin skill, thick data**：`SKILL.md` 保持小；知识放在 `docs/`、`recipes/`、`library/`。
-8. **No general orchestration**：固定流水线；多 agent 只用于并行取源和独立核查。
+1. **Audit-first**: first prove "where this report does not hold up", then talk about generation.
+2. **No snapshot, no evidence**: a URL without a runtime snapshot is not evidence.
+3. **Quotes are cut by the program**: a quote is a substring of the snapshot, which eliminates hand-copied quotes and "quote beautification".
+4. **Deterministic first**: numbers/units/periods/direction/hashes/conflicts are judged in code first; the model only does semantic judgment.
+5. **Writer ≠ judge**: the verifier cannot be the writer and cannot read the report or the author's reasoning.
+6. **Local-first**: snapshots, claims, and run records all stay local; a cloud model only receives the necessary excerpts.
+7. **Thin skill, thick data**: `SKILL.md` stays small; knowledge lives in `docs/`, `recipes/`, `library/`.
+8. **No general orchestration**: a fixed pipeline; multiple agents are used only for parallel source collection and independent verification.
 
-## 目录
+## Directory layout
 
-| 路径 | 用途 |
+| Path | Purpose |
 |---|---|
-| `SKILL.md` | 宿主 agent 的入口 skill（核查流程 + 硬规则） |
-| `PROJECT.md` | 产品定义、目标用户、指标、路线图 |
-| `docs/STRATEGY.md` | 定位决策书（为什么不做生成器） |
-| `docs/AUDIT-2026-11.md` | 技术审计：问题清单与修复对照 |
-| `scripts/audit.py` | ★ 报告核查：report → claim ledger → 证据包 |
-| `scripts/ingest.py` | 输入解析：md/txt/html/docx/pdf（stdlib 优先，可选 pypdf） |
-| `scripts/conflicts.py` | 跨来源数值冲突检测 |
-| `scripts/run.py` | CLI：init/discover/fetch/verify/report/status/audit/run |
-| `scripts/verify.py` | 确定性核查（快照/引文/数字/方向/口径/hash） |
-| `scripts/fetch.py` | 本地抓取与快照（状态诚实、错误页识别、去重） |
-| `scripts/llm_verify.py` | 独立 LLM 复核（V3，`--workers` 并行） |
-| `scripts/repair.py` | 改写候选 + 应用 + 自动重跑（不覆盖原 ledger） |
-| `scripts/cli.py` | `vr` / `veriresearch` 统一入口（含 `doctor`） |
-| `scripts/bench.py` | 离线基准：注入错误检出率与误报率 |
-| `bench/` | 基准用例（`cases.json`）与结果（`RESULTS.md`） |
-| `.github/workflows/ci.yml` | CI：测试 + 基准 + 基准可复现性 |
-| `schemas/` | claim/source/run 的 JSON Schema |
-| `recipes/` | 任务配方：`report-verification.md`（主）、`market-research.md` |
-| `tests/` | 不依赖外部模型的单元测试 |
-| `research/` | 竞品与学术工具一手调研档案 |
+| `SKILL.md` | the host agent's entry skill (audit workflow + hard rules) |
+| `PROJECT.md` | product definition, target users, metrics, roadmap |
+| `docs/STRATEGY.md` | positioning decision doc (why we are not a generator) |
+| `docs/AUDIT-2026-11.md` | technical audit: problem list and fix mapping |
+| `scripts/audit.py` | ★ report audit: report → claim ledger → evidence pack |
+| `scripts/ingest.py` | input parsing: md/txt/html/docx/pdf (stdlib first, optional pypdf) |
+| `scripts/conflicts.py` | cross-source numeric conflict detection |
+| `scripts/run.py` | CLI: init/discover/fetch/verify/report/status/audit/run |
+| `scripts/verify.py` | deterministic verification (snapshot/quote/number/direction/scope/hash) |
+| `scripts/fetch.py` | local fetching and snapshots (status honesty, error-page detection, deduplication) |
+| `scripts/llm_verify.py` | independent LLM review (V3, parallel via `--workers`) |
+| `scripts/repair.py` | rewrite candidates + apply + automatic re-run (does not overwrite the original ledger) |
+| `scripts/cli.py` | the unified `vr` / `veriresearch` entry point (including `doctor`) |
+| `scripts/bench.py` | offline benchmark: injected-error detection rate and false-alarm rate |
+| `bench/` | benchmark cases (`cases.json`) and results (`RESULTS.md`) |
+| `.github/workflows/ci.yml` | CI: tests + benchmark + benchmark reproducibility |
+| `schemas/` | JSON Schema for claim/source/run |
+| `recipes/` | task recipes: `report-verification.md` (primary), `market-research.md` |
+| `tests/` | unit tests that do not depend on external models |
+| `research/` | first-hand research archive on competitors and academic tools |
 
-## 与同类项目
+## Compared with peer projects
 
 | | GPT Researcher / STORM / OpenAI DR | FActScore / ALCE / RefChecker | VeriResearch |
 |---|---|---|---|
-| 主要产出 | 带引用的报告 | 一个分数 | **逐条证据包** |
-| claim 级核查 | 无承诺 | 有（评测用） | **有（产品用）** |
-| 来源快照留存 | 无 | 无 | **有（sha256）** |
-| 可离线复验 | 否 | 否 | **是** |
-| 数字/口径/时效检查 | 否 | 否 | **是** |
-| 报告生成能力 | 强 | — | 弱（不竞争） |
+| Main output | A report with citations | A score | **A per-claim evidence pack** |
+| Claim-level verification | Not claimed | Yes (for evaluation) | **Yes (for production use)** |
+| Source snapshot retention | No | No | **Yes (sha256)** |
+| Offline re-verification | No | No | **Yes** |
+| Number/scope/freshness checks | No | No | **Yes** |
+| Report generation | Strong | — | Weak (not competing) |
 
-结论：不在「生成」上竞争，在「取证」上补位。详见 `docs/STRATEGY.md`。
+Conclusion: we do not compete on generation; we fill the gap on evidence. See `docs/STRATEGY.md`.
 
-## 许可
+## License
 
-MIT，见 `LICENSE`。
+MIT, see `LICENSE`.

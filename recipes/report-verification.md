@@ -1,15 +1,15 @@
-# Recipe: 核查一份已有报告（主流程）
+# Recipe: verify an existing report (main flow)
 
-这是 VeriResearch 的主流程。用户手上已经有一份报告（AI 写的或人写的），需要知道
-**哪些句子站不住**，并留下可复验的证据。
+This is VeriResearch's main flow. The user already has a report in hand (AI-written or human-written) and needs to know
+**which sentences do not hold up**, while leaving behind re-verifiable evidence.
 
-## 输入
+## Input
 
-- 报告文件：`.md` / `.txt` / `.html`（PDF 先自行转文本，v0.3 再支持）。
-- 报告内的链接、参考列表（`[1] ... https://...` / `## 参考来源` / 行内 Markdown 链接）。
-- 可选：`--urls` 补充来源清单；`--run` 复用已抓好的快照（离线核查）。
+- Report file: `.md` / `.txt` / `.html` (convert PDF to text yourself for now; support lands in v0.3).
+- Links and reference lists inside the report (`[1] ... https://...` / `## 参考来源` / inline Markdown links).
+- Optional: `--urls` to supply an extra source list; `--run` to reuse snapshots that were already fetched (offline verification).
 
-## 一条命令
+## One command
 
 ```bash
 vr audit --report report.md
@@ -19,34 +19,34 @@ vr audit --report report.md
 # 核查 VeriResearch 自己的报告（[cN] 标记）：--ledger runs/<id>/claims/claims.jsonl
 ```
 
-它做七件事，全部确定性、0 次模型调用：
+It does seven things, all deterministic, with zero model calls:
 
-1. **解析**报告为块与句子（跳过代码块、参考来源段），保留精确偏移。
-2. **解析引用**：`[1]` 序号引用、参考列表、行内链接、裸 URL、`[cN]` ledger 标记。
-3. **抓取快照**并为每个来源写 sha256；抓不到就如实记失败，不用错误页顶替。
-4. **定位数字锚点**：把断言里的金额/数量/百分比作为强锚点，年份作为弱锚点。
-5. **原样截取引文**：引文是 `snapshot[start:end]`，逐字来自快照 —— 不存在手抄偏差。
-6. **构建 claim ledger + 确定性核查**：数字/单位/期间/方向/文本重合度/hash。
-7. **跨来源冲突检测**：同单位、同期间、同名指标、不同数值 → 冲突清单。
+1. **Parse** the report into blocks and sentences (skipping code blocks and the reference-sources section), keeping exact offsets.
+2. **Parse citations**: numbered `[1]` citations, reference lists, inline links, bare URLs, `[cN]` ledger markers.
+3. **Fetch snapshots** and record a sha256 for each source; if a fetch fails, record the failure honestly instead of substituting an error page.
+4. **Locate number anchors**: amounts/counts/percentages in the assertion serve as strong anchors, years as weak anchors.
+5. **Slice quotes verbatim**: a quote is `snapshot[start:end]`, taken word for word from the snapshot — no transcription drift.
+6. **Build the claim ledger + run deterministic checks**: number/unit/period/direction/text overlap/hash.
+7. **Detect cross-source conflicts**: same unit, same period, same metric name, different values → conflict list.
 
-## 人工/模型只做剩下的部分
+## Humans/models only handle what remains
 
-确定性核查只判「字面、数值、方向、出处」。以下需要独立 LLM（`scripts/llm_verify.py`）
-或人工：
+Deterministic checking only judges "literal text, numbers, direction, provenance". The following need an independent LLM (`scripts/llm_verify.py`)
+or a human:
 
-- 定性断言（没有数字的句子）；
-- 论证是否充分、抽样是否合理、口径定义是否正确；
-- 引文是否真的支持这句推断（deterministic 只能证明「字面在」和「方向一致」）。
+- qualitative assertions (sentences without numbers);
+- whether the argument is sufficient, the sampling sound, the scope definition correct;
+- whether the quote really supports this inference (deterministic checks can only prove "the literal text is there" and "the direction agrees").
 
-## 验收
+## Acceptance
 
-- 每个有数字的断言都有出处，或明确标为「无引用」。
-- 每条 claim 要么有快照 + 引文，要么 `not_found`。
-- 张冠李戴的引用被指出，并给出「应改为哪个来源」。
-- 冲突来源被并列展示，不取平均、不静默择一。
-- 原报告不被静默改写；所有修改以动作清单给出。
+- Every assertion containing a number has a source, or is explicitly marked "uncited".
+- Every claim either has a snapshot + quote, or is `not_found`.
+- Misattributed citations are pointed out, together with "which source it should be".
+- Conflicting sources are shown side by side; never averaged, never silently resolved to one.
+- The original report is never silently rewritten; all changes are given as an action list.
 
-## 产出
+## Output
 
 ```
 runs/<run-id>/
@@ -59,16 +59,16 @@ runs/<run-id>/
   sources.jsonl / manifest.json
 ```
 
-## 退出码（可做发布前门禁）
+## Exit codes (usable as a release gate)
 
-- `0`：没有发现问题（仍不代表论证充分）。
-- `1`：发现未引用数字 / 张冠李戴 / 编造数字 / 口径冲突。
-- `2`：无法核查（没有来源、报告不存在等）。
+- `0`: no problems found (still does not mean the argument is sufficient).
+- `1`: uncited numbers / misattribution / fabricated numbers / scope conflicts found.
+- `2`: unable to verify (no sources, report missing, etc.).
 
-## 坑
+## Pitfalls
 
-- 报告里没有链接就没有证据可查：先要来源清单，别硬编。
-- 引用序号可能对错源：`audit` 会报「张冠李戴」，但漏网的仍需 LLM/人工。
-- 同一个数字可能被多家转载：同内容快照会被识别，不能当独立佐证。
-- 快照是「核查时点」的证据；网页后来变了不影响本次结论，但也不能当作现状。
-- 中文省略号「……」拼接的引文匹配率会下降，必要时拆成两条 claim。
+- With no links in the report there is no evidence to check: ask for a source list first; do not make one up.
+- Citation numbers may point to the wrong source: `audit` reports misattribution, but whatever slips through still needs an LLM/human.
+- The same number may be reposted by several outlets: identical-content snapshots are recognized and cannot count as independent corroboration.
+- A snapshot is evidence "as of the verification time"; later changes to the page do not affect this conclusion, but the snapshot cannot be treated as the current state either.
+- Quotes joined with the Chinese ellipsis "……" match less reliably; split them into two claims when necessary.

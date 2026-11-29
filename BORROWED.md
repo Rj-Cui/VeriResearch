@@ -1,55 +1,55 @@
-# 借鉴与不借鉴
+# What We Borrow and What We Don't
 
-这份文档记录 VeriResearch 参考了哪些同类项目、借了什么、为什么没有照搬。
-原则：借机制，不借复杂度；能确定性完成的事情不交给模型。
+This document records which peer projects VeriResearch looked at, what we borrowed, and why we did not copy them wholesale.
+Principle: borrow mechanisms, not complexity; anything that can be done deterministically is not handed to a model.
 
-## 1. 检索与抓取
+## 1. Retrieval and fetching
 
-| 来源 | 借鉴 | 没有照搬 |
+| Source | Borrowed | Not copied |
 |---|---|---|
-| GPT Researcher | 并行抓取、来源聚合、报告引用结构 | 为每个小步骤开 agent 的堆叠；无 claim 级核查 |
-| Open Deep Research | breadth/depth 预算、并发上限、上下文压缩 | 框架依赖、云 API 绑定 |
-| STORM | 多视角提问、先大纲后写作、来源绑定 | 百科式长文；弱事实核查 |
-| Firecrawl / Crawl4AI | JS 渲染、Markdown 抓取、并发抓取的产品化思路 | 作为默认依赖；默认仍用 Scrapling |
-| Trafilatura / Readability | 正文抽取、去导航/样板 | 未强制安装；当前用内置 HTML 解析 |
-| Scrapling | 本地确定性抓取、stealth fetch | 不把抓取交给 agent |
+| GPT Researcher | Parallel fetching, source aggregation, report citation structure | The stack of spinning up an agent for every small step; no claim-level verification |
+| Open Deep Research | Breadth/depth budgets, concurrency caps, context compression | Framework dependency, cloud API lock-in |
+| STORM | Multi-perspective questioning, outline before writing, source binding | Encyclopedia-style long articles; weak fact-checking |
+| Firecrawl / Crawl4AI | JS rendering, Markdown capture, productized ideas for concurrent fetching | Using them as default dependencies; Scrapling is still the default |
+| Trafilatura / Readability | Main-content extraction, stripping navigation/boilerplate | Not forced as an install; we currently use the built-in HTML parser |
+| Scrapling | Local deterministic fetching, stealth fetch | Handing fetching over to an agent |
 
-VeriResearch 的默认策略：**本地 Scrapling 并行抓取（0 agent turn）**，按域名限流、失败重试、内容 hash 去重。只有本地抓不到（登录、GUI、特殊 JS）才用 agent fetch。
+VeriResearch's default policy: **local Scrapling fetching in parallel (0 agent turns)**, rate-limited per domain, with retries and content-hash deduplication. Agent fetch is used only when the local path cannot get the page (login walls, GUI, special JS).
 
-## 2. 编排与状态
+## 2. Orchestration and state
 
-| 来源 | 借鉴 | 没有照搬 |
+| Source | Borrowed | Not copied |
 |---|---|---|
-| LangGraph | 显式状态、checkpoint/resume、human-in-the-loop | 引入框架依赖；VeriResearch 用固定研究流水线 |
-| OpenAI Agents SDK | tracing、guardrails、结构化输出 | 供应商锁定；verifier 可用任意 CLI/API |
-| Anthropic Claude Code | skill 渐进披露、subagent、plugin 作为分发 | 与宿主原生能力竞争；VeriResearch 只做薄壳 |
-| Google ADK / A2A | 跨 agent 互操作、协议标准化 | 自造 agent 通信协议；当前只做本地 CLI |
-| MCP | 工具接口标准化 | 把 MCP 当编排层 |
+| LangGraph | Explicit state, checkpoint/resume, human-in-the-loop | Adding a framework dependency; VeriResearch uses a fixed research pipeline |
+| OpenAI Agents SDK | Tracing, guardrails, structured output | Vendor lock-in; the verifier can be any CLI/API |
+| Anthropic Claude Code | Progressive skill disclosure, subagents, plugins as distribution | Competing with native host capabilities; VeriResearch stays a thin shell |
+| Google ADK / A2A | Cross-agent interoperability, protocol standardization | Inventing an agent communication protocol; currently local CLI only |
+| MCP | Tool-interface standardization | Treating MCP as an orchestration layer |
 
-## 3. 核查与证据
+## 3. Verification and evidence
 
-| 来源 | 借鉴 | 没有照搬 |
+| Source | Borrowed | Not copied |
 |---|---|---|
-| FActScore / RAGAS / AttrScore | claim 分解、groundedness、citation precision/recall | 只用文本相似度；VeriResearch 用快照+引文+判定 |
-| Elicit / Consensus / NotebookLM | claim 表格、点击到原文、source-grounded UX | 封闭云、不可导出；VeriResearch 输出本地证据包 |
-| 合规审计实践 | 数据 lineage、可复现、不可篡改日志 | 只交报告、不交证据包 |
+| FActScore / RAGAS / AttrScore | Claim decomposition, groundedness, citation precision/recall | Text similarity alone; VeriResearch uses snapshot + quote + verdict |
+| Elicit / Consensus / NotebookLM | Claim tables, click-through to the source text, source-grounded UX | Closed cloud, not exportable; VeriResearch outputs a local evidence pack |
+| Compliance audit practice | Data lineage, reproducibility, tamper-evident logs | Delivering only a report, never an evidence pack |
 
-## 4. 明确不借的东西
+## 4. What we deliberately do not borrow
 
-- 通用多 agent 编排平台（LangGraph/CrewAI/宿主原生的战场）。
-- agent 排行榜/通用评分平台（过期快、和任务不匹配）。
-- 静默下载/执行未知 agent/插件（供应链风险）。
-- 24KB SKILL.md + 17k 行编排器（维护重量，不是产品重量）。
-- 多 agent 万能化（只在并行取源、独立核查两处用）。
-- 免费额度套利/CLI 怪癖（脆弱，且有 ToS 风险）。
-- 把 URL 当证据（必须有快照 + 引文）。
-- 无 provenance/过期机制的知识库。
+- General-purpose multi-agent orchestration platforms (the battlefield of LangGraph/CrewAI/native host features).
+- Agent leaderboards / general scoring platforms (they go stale fast and do not match the task).
+- Silently downloading or executing unknown agents/plugins (supply-chain risk).
+- A 24KB SKILL.md plus a 17k-line orchestrator (maintenance heft, not product heft).
+- Making multi-agent universal (we use it in exactly two places: parallel source collection and independent verification).
+- Free-quota arbitrage / CLI quirks (fragile, and carries ToS risk).
+- Treating a URL as evidence (a snapshot + a quote is mandatory).
+- Knowledge bases without provenance or expiry.
 
-## 5. 当前已落地的借鉴
+## 5. Borrowings already in place
 
-- 并行抓取 worker + 按域名限流 + 重试 + 内容 hash 去重（GPT Researcher / Open Deep Research 思路）。
-- 任务级 fan-out：一个网站/子任务一个 agent，互不依赖的任务并行（planner → parallel workers 思路）。
-- 固定研究流水线 + claim ledger（不引入 LangGraph 依赖）。
-- 独立 LLM verifier，只读 claim + snapshot（FActScore/RAGAS 的 claim 级思路）。
-- 薄宿主壳（Claude Code plugin / Cherry skill），不复制运行时。
-- 本地优先、确定性优先、证据包优先。
+- Parallel fetch workers + per-domain rate limiting + retries + content-hash deduplication (the GPT Researcher / Open Deep Research approach).
+- Task-level fan-out: one agent per site/subtask, independent tasks run in parallel (planner → parallel workers).
+- A fixed research pipeline + claim ledger (no LangGraph dependency).
+- An independent LLM verifier that reads only the claim + snapshot (the claim-level approach of FActScore/RAGAS).
+- A thin host shell (Claude Code plugin / Cherry skill) that does not copy the runtime.
+- Local-first, determinism-first, evidence-pack-first.

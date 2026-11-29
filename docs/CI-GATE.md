@@ -1,23 +1,23 @@
-# 发布门禁（CI / 宿主）— `vr gate`
+# Release gate (CI / host) — `vr gate`
 
-`vr audit` 回答"这份报告是否站得住"；`vr gate` 回答"**这次改动能不能上线/发布**"。
-后者是一个不同的问题：仓库里已有的历史问题不应该让 CI 永远红，所以门禁支持
-**增量基线**（只拦新增/变差的问题）。
+`vr audit` answers "does this report hold up"; `vr gate` answers "**can this change ship / be published**".
+The latter is a different question: historical issues already in the repository should not keep CI permanently red, so the gate supports
+an **incremental baseline** (it blocks only new or worsened issues).
 
-## 1. 退出码与模式
+## 1. Exit codes and modes
 
-| rc | 含义 |
+| rc | Meaning |
 |---|---|
-| 0 | 允许发布（或 `--mode warn` 下只告警） |
-| 1 | 阻止（出现新的/变差的问题，或绝对阈值不达标） |
-| 2 | 无法评估（run 目录/账本/基线缺失或损坏）——**不会静默放行** |
+| 0 | Publishing allowed (or, under `--mode warn`, warnings only) |
+| 1 | Blocked (new/worsened issues, or absolute thresholds not met) |
+| 2 | Cannot evaluate (run directory/ledger/baseline missing or corrupt) — **never passed silently** |
 
-三种模式：`block`（默认，rc 反映结论）、`warn`（永远 rc=0，只打印告警，适合先上线观察）、
-`host`（输出**一行 JSON**，宿主 agent 用它决定是否允许发布）。
+Three modes: `block` (default, rc reflects the conclusion), `warn` (always rc=0, prints warnings only; good for observing before enforcing),
+`host` (outputs **a single line of JSON** for the host agent to decide whether publishing is allowed).
 
-## 2. 配置文件（profiles）
+## 2. Config files (profiles)
 
-`config/gates/<name>.json`：
+`config/gates/<name>.json`:
 
 ```json
 {
@@ -30,30 +30,30 @@
 }
 ```
 
-| profile | 适用 | max_unsafe_ratio | 说明 |
+| profile | Use | max_unsafe_ratio | Notes |
 |---|---|---|---|
-| `research` | 研究报告默认 | 0.30 | 允许少量未证实项，但冲突/未引用/V1 支撑要拦 |
-| `due-diligence` | 投资/尽调 | 0.15 | 未证实比例压到 15% 以内 |
-| `compliance` | 合规/对外发布 | 0.00 | 任何未证实/冲突/未引用都不放行 |
+| `research` | Default for research reports | 0.30 | A few unverified items are allowed, but conflicts/uncited/V1 support are blocked |
+| `due-diligence` | Investment/due diligence | 0.15 | Unverified ratio capped at 15% |
+| `compliance` | Compliance/external publishing | 0.00 | Nothing unverified/conflicting/uncited passes |
 
-内置默认值与文件同值，文件丢失时降级而不是报错（fail-closed 只对数据缺失）。
+The built-in defaults equal the file values; a missing file degrades instead of erroring (fail-closed applies only to missing data).
 
-## 3. 增量基线（能进 CI 的关键）
+## 3. Incremental baseline (the key to CI adoption)
 
 ```bash
-# 主分支：审完一份报告后，记录基线（紧凑 JSON：每条 claim 的指纹+verdict+证据级）
+# Main branch: after auditing a report, record the baseline (compact JSON: fingerprint+verdict+evidence level per claim)
 vr gate --run runs/2026-xx-main --write-baseline .github/audit-baseline.json --mode warn
 
-# PR：同一份报告改动后，只拦"新增问题 / 回归"
+# PR: after the same report changes, block only "new issues / regressions"
 vr gate --run runs/2026-xx-pr --baseline .github/audit-baseline.json
 ```
 
-- 匹配规则：claim 文本去引用标记/空白后指纹相同 → 同一断言；改写过（相似度 ≥0.9）也算同一断言。
-- **阻断**：新增的 unsafe claim、verdict 变差（supported→partially/not_found/contradicted）、证据级下降、
-  新增未引用、冲突数增加。
-- **只告警**：历史遗留问题（inherited）、已解决（resolved）、证据级下降以外的改进。
-- `--strict`：即使给了基线，也强制绝对阈值（适合发布分支的最终检查）。
-- 基线更新策略：**只在主分支更新基线**，PR 里不要写基线（否则 PR 会把自己的问题写进基线）。
+- Matching rule: identical fingerprint after stripping citation markers/whitespace from the claim text → the same assertion; a rewrite (similarity ≥0.9) also counts as the same assertion.
+- **Blocking**: newly added unsafe claims, worsened verdicts (supported→partially/not_found/contradicted), evidence-level drops,
+  new uncited items, an increased conflict count.
+- **Warn only**: inherited issues, resolved ones, and improvements other than evidence-level drops.
+- `--strict`: enforce absolute thresholds even when a baseline is given (good for the final check on a release branch).
+- Baseline update policy: **update the baseline only on the main branch**; do not write the baseline in a PR (otherwise the PR would write its own issues into the baseline).
 
 ## 4. GitHub Actions
 
@@ -69,13 +69,13 @@ vr gate --run runs/2026-xx-pr --baseline .github/audit-baseline.json
     baseline: .github/audit-baseline.json
 ```
 
-完整模板见 [`examples/ci/audit-gate.yml`](../examples/ci/audit-gate.yml)。
-注意：`vr audit` 的退出码是**报告结论**，不是"这次改动合不合格"；所以 CI 里用 `|| true`
-接住它，再由 `vr gate` 决定 PR 是否红灯。
+See [`examples/ci/audit-gate.yml`](../examples/ci/audit-gate.yml) for the full template.
+Note: the exit code of `vr audit` reflects **the report's conclusion**, not "whether this change is acceptable"; so in CI catch it with `|| true`
+and let `vr gate` decide whether the PR goes red.
 
-## 5. pre-commit（本地拦截）
+## 5. pre-commit (local blocking)
 
-`entry` 需要一个已审计的 run 目录，所以用环境变量传：
+`entry` needs an already-audited run directory, so pass it through an environment variable:
 
 ```yaml
 # .pre-commit-config.yaml
@@ -88,31 +88,31 @@ vr gate --run runs/2026-xx-pr --baseline .github/audit-baseline.json
       pass_filenames: false
 ```
 
-## 6. 宿主门禁（Cherry Studio / Claude / DSH）
+## 6. Host gate (Cherry Studio / Claude / DSH)
 
-宿主在"发布/交付报告"动作前调用：
+The host calls this before the "publish/deliver report" action:
 
 ```bash
 vr gate --run "$RUN" --profile compliance --mode host
 # {"allow_publish": false, "blocking": ["cross-source conflicts: 1"], "evidence_hint": "vr evidence export ..."}
 ```
 
-宿主必须**读返回值**：`allow_publish=false` 时不得把报告发出，并展示 `blocking` 与证据包命令。
-SKILL.md 已把这一步写成硬规则（不是建议）。
+The host must **read the return value**: when `allow_publish=false` it must not send the report, and it must show `blocking` and the evidence-pack command.
+SKILL.md already records this step as a hard rule (not a suggestion).
 
-## 7. 本地 CI 预检（第一次接真实 Actions 前先跑）
+## 7. Local CI preflight (run before wiring up real Actions)
 
 ```bash
-vr ci-preflight --json      # 模板结构 + 端到端模拟（基线→增量通过→新问题阻断→host JSON）
+vr ci-preflight --json      # template structure + end-to-end simulation (baseline→incremental pass→new issue blocked→host JSON)
 ```
 
-不需要远端/凭据；它执行与 workflow 相同的决策路径（audit 产物 → gate → host JSON），
-覆盖：`action.yml` 结构、workflow 关键步骤、profile JSON、证据/账本产物存在性。
-返回 0=READY，1=未就绪，2=无法评估。第一次真实 GitHub Actions 运行前应先 READY。
+No remote/credentials needed; it runs the same decision path as the workflow (audit artifacts → gate → host JSON)
+and covers: `action.yml` structure, key workflow steps, profile JSON, and the presence of evidence/ledger artifacts.
+Returns 0=READY, 1=not ready, 2=cannot evaluate. It should be READY before the first real GitHub Actions run.
 
-## 8. 已知限制
+## 8. Known limitations
 
-- 门禁依赖"先 audit 出 run 目录"；审计本身要联网抓来源（首次），门禁本身完全离线。
-- claim 匹配是文本相似度：大段改写会被当作"新 claim"而拦截（宁可误拦，不可漏放）。
-- `unsafe_ratio` 把 `partially_supported` 也算未证实——按 profile 调阈值，不要为了过门禁把阈值调高。
-- 基线文件记录 claim 文本（含报告内容），提交到仓库前请确认没有敏感信息。
+- The gate depends on "audit first to produce a run directory"; the audit itself needs network access to fetch sources (the first time); the gate itself is fully offline.
+- Claim matching is text similarity: a large rewrite is treated as a "new claim" and blocked (better to over-block than to let something through).
+- `unsafe_ratio` counts `partially_supported` as unverified as well — tune thresholds per profile, and do not raise thresholds just to pass the gate.
+- The baseline file records claim text (which includes report content); make sure there is no sensitive information before committing it to the repository.

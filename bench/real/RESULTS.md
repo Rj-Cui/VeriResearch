@@ -1,38 +1,38 @@
-# Real-report benchmark — dev split results
+# Real-report benchmark — **dev split** results
 
-> **口径声明**：这是 **dev split**：6 份报告 / 35 条人工标注（双人独立标注，Cohen's κ=0.797）。
-> 数字不能当"对外准确率"或榜单用；规模、标注者、语料来源都写在 §5 限制里。
-> 复现：`python scripts/bench_real.py --cases-dir bench/real/cases --labels gold`（离线，无网络）。
+> **Metric statement**: this is a **dev split**: 6 reports / 35 human labels (two independent annotation passes, Cohen's κ=0.797).
+> The numbers cannot be used as an "external accuracy" figure or a leaderboard; scale, annotators, and corpus provenance are all in the §5 limitations.
+> Reproduce: `python scripts/bench_real.py --cases-dir bench/real/cases --labels gold` (offline, no network).
 
-## 1. 最新结果（2026-11-27，v0.2.9）
+## 1. Latest results (2026-11-27, v0.2.9)
 
-> v0.2.9 针对首跑短板做了修复（表格行归属、跨语言日期、Markdown 图片误当引文、版本号被当缺失数字），指标从 `recall 7/9、误报 4/26` 提升到如下；**期间类 3/3 检出、0 误报**，剩余 2 个误报均为跨语言定性陈述（已知缺口）。
+> v0.2.9 fixed the weaknesses found by the first run (table row attribution, cross-language dates, Markdown images mistaken for quotes, version numbers counted as missing numbers), lifting the metrics from `recall 7/9, false alarms 4/26` to the values below; **period cases are 3/3 detected with 0 false alarms**, and the remaining 2 false alarms are both cross-language qualitative statements (a known gap).
 
-| 指标 | 值 | 说明 |
+| Metric | Value | Notes |
 |---|---|---|
-| 标注数 | 35（缺陷 9 / 对照 26） | 2 个域：中文产业报告 ×18、英文技术文档 ×17 |
-| `label_coverage` | **1.000**（35/35） | 所有 gold 句都抽到了 claim |
-| `unsafe_recall` | **1.000**（9/9） | 9 个错误全部发现 |
-| `false_alarm_rate` | **0.077**（2/26） | 26 个正确句里 2 个被误降级（均为跨语言陈述） |
-| `exact_accuracy` | 0.886（31/35） | 与 gold verdict 完全一致 |
-| `conflict_case_accuracy` | 1.000（6/6） | 跨源冲突的 case 级判断全对 |
-| 双标注一致率 | 0.914（32/35），**κ=0.797** | 数据集质量，不属于核查器分数 |
+| Labels | 35 (9 defects / 26 controls) | 2 domains: Chinese industry reports ×18, English technical docs ×17 |
+| `label_coverage` | **1.000** (35/35) | every gold sentence produced a claim |
+| `unsafe_recall` | **1.000** (9/9) | all 9 errors found |
+| `false_alarm_rate` | **0.077** (2/26) | 2 of the 26 correct sentences were wrongly downgraded (both cross-language statements) |
+| `exact_accuracy` | 0.886 (31/35) | exactly matches the gold verdict |
+| `conflict_case_accuracy` | 1.000 (6/6) | all case-level cross-source conflict judgments correct |
+| Two-labeler agreement | 0.914 (32/35), **κ=0.797** | dataset quality, not a checker score |
 
-### 按标注类别
+### By label category
 
-| 类别 | 标注 | 缺陷(检出) | 对照(干净) | unsafe_recall | false_alarm | exact |
+| Category | Labels | Defects (detected) | Controls (clean) | unsafe_recall | false_alarm | exact |
 |---|---|---|---|---|---|---|
-| number（数字/金额/比例） | 19 | 3(3) | 16(15) | **1.000** | 0.063 | 0.895 |
-| period（年份/日期） | 5 | 3(3) | 2(2) | **1.000** | 0.000 | 0.800 |
-| direction（增减/正负） | 1 | 1(1) | 0 | 1.000 | — | 1.000 |
-| citation（引错来源） | 1 | 1(1) | 0 | 1.000 | — | 1.000 |
-| scope（口径/范围） | 2 | 0 | 2(2) | — | 0.000 | 1.000 |
-| statement（无数值定性陈述） | 7 | 1(1) | 6(4) | 1.000 | **0.333** | 0.714 |
+| number (numbers/amounts/ratios) | 19 | 3(3) | 16(15) | **1.000** | 0.063 | 0.895 |
+| period (years/dates) | 5 | 3(3) | 2(2) | **1.000** | 0.000 | 0.800 |
+| direction (increase/decrease, +/-) | 1 | 1(1) | 0 | 1.000 | — | 1.000 |
+| citation (wrong source cited) | 1 | 1(1) | 0 | 1.000 | — | 1.000 |
+| scope (scope/definition) | 2 | 0 | 2(2) | — | 0.000 | 1.000 |
+| statement (qualitative, no numbers) | 7 | 1(1) | 6(4) | 1.000 | **0.333** | 0.714 |
 
-**读法**：数字类已经可用（3/3 检出、1/16 误报）；**期间/日期类和"无数值定性陈述"是当前短板**。
-这两类正好对应真实 AI 报告里最常见的内容（时间点、定性结论），所以是下一轮最该修的能力缺口。
+**How to read it**: numbers are already usable (3/3 detected, 1/16 false alarms); **period/date and "qualitative statements without numbers" are the current weak spots**.
+These two categories match the most common content in real AI reports (time points, qualitative conclusions), so they are the capability gaps most worth fixing next round.
 
-### 混淆矩阵（行 = gold，列 = 判定）
+### Confusion matrix (rows = gold, columns = verdict)
 
 | gold \ pred | supported | partially | contradicted | not_found |
 |---|---|---|---|---|
@@ -40,48 +40,46 @@
 | contradicted (3) | 0 | 0 | 1 | 2 |
 | not_found (6) | 2 | 1 | 0 | **3** |
 
-## 2. 首跑抓到的 3 个真实 bug（v0.2.8 已修）
+## 2. Three real bugs caught by the first run (fixed in v0.2.8)
 
-### 2.1 v0.2.9 修复的 4 个新误报/漏检（同样全部带回归测试）
+### 2.1 Four new false alarms/misses fixed in v0.2.9 (also all covered by regression tests)
 
-1. **表格行归属**：`3.13 的 bugfix 到 2030-10` 中 2030-10 是 3.14 行的 EOL，引文跨行导致误判 supported。修复：版本表按记录块归属校验，数字必须落在 claim 版本的记录内（`audit._table_row_mismatch`）。回归：`tests/test_r7_period.py`。
-2. **跨语言日期**：`2024年10月7日` vs `Oct. 7, 2024` 曾被判 partially。修复：中/英/ISO 日期归一（`util.extract_dates` + `date_matches`），并让 `Oct.` 这类月份缩写不再被当作句号切句。
-3. **Markdown 图片路径被当引文**：`[](/img/MAIN/2018/04/118229/img/top.jpg)` 曾作为“约 4 万部作品”的支撑引文。修复：候选引文拒绝链接/图片目标（`_is_markup_target`）。
-4. **版本号被算作缺失数字**：`Python 3.13` 的版本号要求引文逐字重复，导致日期/特性句被降级。修复：版本引用不计入缺失数字（`util.version_references`）。
+1. **Table row attribution**: in `3.13 的 bugfix 到 2030-10`, the 2030-10 is the EOL of the 3.14 row; the quote crossed rows and the claim was misjudged as supported. Fix: version tables are validated by record-block attribution, so the number must fall inside the record of the claim's version (`audit._table_row_mismatch`). Regression: `tests/test_r7_period.py`.
+2. **Cross-language dates**: `2024年10月7日` vs `Oct. 7, 2024` used to be judged partially. Fix: Chinese/English/ISO date normalization (`util.extract_dates` + `date_matches`), and month abbreviations such as `Oct.` are no longer treated as sentence-ending periods.
+3. **Markdown image paths treated as quotes**: `[](/img/MAIN/2018/04/118229/img/top.jpg)` was once used as the supporting quote for "约 4 万部作品". Fix: candidate quotes reject link/image targets (`_is_markup_target`).
+4. **Version numbers counted as missing numbers**: for `Python 3.13`, the version number had to be repeated verbatim in the quote, which downgraded date/feature sentences. Fix: version references no longer count as missing numbers (`util.version_references`).
 
-## 2.2 首跑抓到的 3 个真实 bug（v0.2.8 已修）
+## 2.2 Three real bugs caught by the first run (fixed in v0.2.8)
 
-1. **继承期间被当成"必须出现在引文里"**：report 级推断的 `2024年` 被写进 claim，导致逐字支持的
-   "用户规模达 6.38 亿人"被判 `partially_supported`。修复：只有 claim **明写**的期间才校验引文
-   （`verify._stage_issues` + `audit.period_inherited`）。回归：`tests/test_r6_bench_fixes.py`。
-2. **日期被当计量单位**：`2029-10` 提取出 value=2029/unit=年，英文表写 `2029-10` 没有"年"字 → 误判。
-   修复：date-like（年/月 + 1900–2100）跳过 unit 校验。同上测试文件。
-3. **同一数字出现两次时选错引文**：chinawriter 的 440 亿既出现于无口径句、也出现于"重点平台"句；
-   旧排序按"最短"选中带口径句 → 误判 scope 不合。修复：候选排序增加"与 claim 的词面重合度"，
-   优先逐字匹配的句子。回归：`tests/test_r6_quote_choice.py`。
+1. **Inherited period treated as "must appear in the quote"**: the report-level inferred `2024年` was written into the claim, so the verbatim-supported "用户规模达 6.38 亿人" was judged `partially_supported`. Fix: only periods **explicitly written** in the claim are checked against the quote (`verify._stage_issues` + `audit.period_inherited`). Regression: `tests/test_r6_bench_fixes.py`.
+2. **Dates treated as units**: `2029-10` was extracted as value=2029/unit=year, while the English table wrote `2029-10` without the word "year" → misjudgment.
+   Fix: date-like values (year/month + 1900–2100) skip the unit check. Same test file.
+3. **Wrong quote chosen when the same number appears twice**: chinawriter's 44 billion appeared both in a sentence without scope and in the "重点平台" sentence;
+   the old ranking selected the shortest quote, which was the one with scope → misjudged as scope mismatch. Fix: candidate ranking now also uses "lexical overlap with the claim",
+   preferring verbatim-matching sentences. Regression: `tests/test_r6_quote_choice.py`.
 
-## 3. 仍然存在的已知缺口（未修，写在这里防止自嗨）
+## 3. Known gaps that remain (unfixed; written down here to prevent self-congratulation)
 
-| 缺口 | 证据 | 影响 |
+| Gap | Evidence | Impact |
 |---|---|---|
-| 无数值定性陈述 | "需要单独可执行文件"/"更友好的错误信息"：无锚点数字 → `locate_quote` 找不到引文 → not_found | statement 类误报 2/6（**仍未修**） |
-| ~~表格页跨行数字定位~~ | v0.2.9 已修（见 §2.1） | — |
-| ~~跨语言日期/单位~~ | v0.2.9 已修（见 §2.1） | — |
-| 规模小、同源 | 6 份报告由本会话模型撰写，标注者为 AI 双人 | 不能外推为"通用准确率" |
+| Qualitative statements without numbers | "需要单独可执行文件"/"更友好的错误信息": no anchor number → `locate_quote` finds no quote → not_found | 2/6 statement false alarms (**still unfixed**) |
+| ~~Cross-row number localization on table pages~~ | fixed in v0.2.9 (see §2.1) | — |
+| ~~Cross-language dates/units~~ | fixed in v0.2.9 (see §2.1) | — |
+| Small scale, same lineage | 6 reports written by this session's model, labels by two AI annotators | cannot be extrapolated to a "general accuracy" |
 
-## 4. 距"公开榜单"还差什么
+## 4. What is still missing before a "public leaderboard"
 
-1. **外部标注**：人类专家（或至少第三方模型）标注，标注协议冻结后不可再改。
-2. **规模**：≥50 份真实报告（本 dev split 的 6 份只够开发回归），覆盖 5+ 个域、中英各半。
-3. **签署**：数据集 + 评分器版本 + 结果三者做哈希锚定（可直接用 `vr evidence` 那套）。
-4. **防污染**：训练/评测分离，报告发布时间早于模型训练截止，防止模型背答案。
-5. **公布**：把 dev split 数字与公开 split 数字分开列，且都带 κ 与限制段。
+1. **External annotation**: labeling by human experts (or at least a third-party model), with the annotation protocol frozen and no longer changeable.
+2. **Scale**: ≥50 real reports (the 6 in this dev split are only enough for development regression), covering 5+ domains, half Chinese and half English.
+3. **Signing**: hash-anchor the dataset + scorer version + results together (the `vr evidence` mechanism can be used directly).
+4. **Contamination resistance**: keep training and evaluation separate, with reports published before the model's training cutoff, so the model cannot memorize the answers.
+5. **Publication**: list dev split numbers and public split numbers separately, each with κ and the limitations section.
 
-## 5. 限制（必须随数字一起引用）
+## 5. Limitations (must be quoted together with the numbers)
 
-- 6 份报告、35 条标注；置信区间很宽，不足以下结论。
-- 报告由本会话模型撰写（存在作者-模型同源偏差）；标注者是 AI（双人独立 + 裁决，非人类专家）。
-- 快照冻结于 2026-11；来源网站会变，复验以快照 sha256 为准。
-- 未覆盖：stale、V3 语义层、PDF/docx 报告、跨语言长引文。
-- 裁决由 lead 完成（与 labeler-a 同一主体），存在裁决者偏差；3 条分歧的裁决依据都写在
-  `bench/real/cases/*/labels/gold.jsonl` 的 `adjudication` 字段里，可复查。
+- 6 reports, 35 labels; the confidence interval is very wide, not enough to draw conclusions.
+- The reports were written by this session's model (author-model lineage bias); the labelers are AI (two independent passes + adjudication, not human experts).
+- Snapshots are frozen at 2026-11; the source sites will change, so re-verification relies on the snapshot sha256.
+- Not covered: stale, the V3 semantic layer, PDF/docx reports, long cross-language quotes.
+- Adjudication was done by the lead (the same party as labeler-a), so there is adjudicator bias; the rationale for the 3 disagreements is written in
+  the `adjudication` field of `bench/real/cases/*/labels/gold.jsonl` and can be reviewed.

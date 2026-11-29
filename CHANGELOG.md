@@ -1,345 +1,344 @@
 # Changelog
 
-## v0.3.2 (unreleased) — 输出层收口（Phase A）+ 契约守护
+## v0.3.2 (unreleased) — Output-layer consolidation (Phase A) + contract guards
 
 ### Added
-- `scripts/ui.py`：结果/机器 JSON/诊断三条通道（`VR_QUIET` / `VR_VERBOSE`），`log_event` 可选 NDJSON 日志。
-- `docs/OUTPUT-CONTRACT.md`：`--json` stdout 纯净、退出码、字节不变承诺、宿主建议。
-- `tests/test_ui_contract.py`：通道行为 + 机器命令 stdout 纯净度守护（bench/gate/ci-preflight 等）。
+- `scripts/ui.py`: three channels for results / machine JSON / diagnostics (`VR_QUIET` / `VR_VERBOSE`), with optional NDJSON logging via `log_event`.
+- `docs/OUTPUT-CONTRACT.md`: `--json` stdout purity, exit codes, the byte-stability promise, host recommendations.
+- `tests/test_ui_contract.py`: guards for channel behavior plus machine-command stdout purity (bench/gate/ci-preflight etc.).
 
 ### Changed
-- `gate.py` / `ci_preflight.py` 的 JSON 与错误输出改走 `ui`（字节一致）。
-- 旧模块 180 处 `print` 的分批迁移开始，未迁移部分由守护测试兜底（Phase B 继续）。
+- JSON and error output in `gate.py` / `ci_preflight.py` now goes through `ui` (byte-identical).
+- Batch migration of the 180 `print` calls in legacy modules has begun; the guard tests cover the parts not yet migrated (continues in Phase B).
 
-## v0.3.1 (unreleased) — 跨语言定性陈述 + CI 预检
-
-### Added
-- **跨语言定性陈述**：新增 `scripts/glossary.py`（可审计的中→英术语桥）；`locate_quote` 对无数字锚点的
-  statement 做"主语句窗口 + 术语挑选"定位；verify 用 glossary+极性做确定性判定：
-  极性相反（如"默认启用" vs "not enabled by default"）判 `contradicted`，
-  其余一律 `partially_supported`（需 V3 语义复核）——**绝不自动 supported**。
-  基准：recall 9/9、误报 2/26（0.077）、exact 31/35；剩余 2 个误报即"无术语桥接的跨语言陈述"。
-- **`vr ci-preflight`**：本地 CI 预检（模板结构 + 基线/增量/新问题/host JSON 端到端模拟），
-  第一次真实 GitHub Actions 前先 READY；`tests/test_r9_statement.py` 覆盖。
-
-## v0.3.0 (unreleased) — 发布门禁（CI/宿主）+ 增量基线
-
-把 `vr audit` 从"一个命令"变成"发布流程里的一道闸门"（护城河 #3 的可执行部分）。
+## v0.3.1 (unreleased) — Cross-lingual qualitative statements + CI preflight
 
 ### Added
-- **`vr gate`**：profiles（`research` / `due-diligence` / `compliance`）、绝对阈值
-  （冲突/未引用/未证实比例/证据级）、**增量基线**（只拦新增问题与回归，历史遗留只告警）、
-  `--write-baseline`、`--strict`、三种模式（block / warn / host 一行 JSON）、
-  `--json` 与 `--markdown` 输出；数据缺失一律 rc=2，不静默放行。
-- **CI 模板**：`.github/actions/audit-gate/action.yml`、`examples/ci/audit-gate.yml`（含证据包 artifact
-  与基线更新策略）、`.pre-commit-hooks.yaml`。
-- **文档**：`docs/CI-GATE.md`（阈值、基线策略、宿主门禁、限制）；`config/gates/*.json` 三套口径并随包分发。
-- **SKILL.md**：发布前必须过 gate 的硬规则（读 `allow_publish`，false 不得交付）。
+- **Cross-lingual qualitative statements**: new `scripts/glossary.py` (an auditable Chinese→English term bridge); for statements with no numeric anchor, `locate_quote` locates them by "main-clause window + term selection"; `verify` makes deterministic judgments from glossary + polarity:
+  opposite polarity (e.g. "默认启用" vs "not enabled by default") is judged `contradicted`,
+  everything else is `partially_supported` (needs V3 semantic review) — **never automatically supported**.
+  Benchmark: recall 9/9, false alarms 2/26 (0.077), exact 31/35; the remaining 2 false alarms are precisely "cross-lingual statements with no term bridge".
+- **`vr ci-preflight`**: local CI preflight (template structure + baseline/incremental/new-issue/host-JSON end-to-end simulation),
+  READY before the first real GitHub Actions run; covered by `tests/test_r9_statement.py`.
+
+## v0.3.0 (unreleased) — Release gate (CI/host) + incremental baseline
+
+Turns `vr audit` from "a command" into "a gate in the release process" (the executable part of moat #3).
+
+### Added
+- **`vr gate`**: profiles (`research` / `due-diligence` / `compliance`), absolute thresholds
+  (conflicts / uncited / unverified ratio / evidence level), an **incremental baseline** (only new issues and regressions block; legacy issues only warn),
+  `--write-baseline`, `--strict`, three modes (block / warn / host one-line JSON),
+  `--json` and `--markdown` output; missing data is always rc=2, never a silent pass.
+- **CI templates**: `.github/actions/audit-gate/action.yml`, `examples/ci/audit-gate.yml` (including the evidence-pack artifact
+  and the baseline update policy), `.pre-commit-hooks.yaml`.
+- **Docs**: `docs/CI-GATE.md` (thresholds, baseline policy, host gate, limits); three sets of `config/gates/*.json` shipped with the package.
+- **SKILL.md**: a hard rule that the gate must pass before release (read `allow_publish`; if false, do not deliver).
 
 ### Tests
-- 680 条测试全绿（skipped=1）；新增 `tests/test_gate.py` 17 条（绝对/增量/strict/warn/host/markdown/rc2）。
+- All 680 tests green (skipped=1); added 17 in `tests/test_gate.py` (absolute/incremental/strict/warn/host/markdown/rc2).
 
-## v0.2.9 (unreleased) — 真实报告基准短板修复（期间/表格/日期/引文质量）
+## v0.2.9 (unreleased) — Fixing the real-report benchmark's weak spots (period/table/date/quote quality)
 
-依据 `bench/real` dev split 首跑暴露的 4 个问题；改后 **unsafe_recall 9/9、误报 2/26、period 类 3/3**。
+Driven by the 4 problems exposed on the first run of the `bench/real` dev split; after the fixes, **unsafe_recall 9/9, false alarms 2/26, period class 3/3**.
 
 ### Fixed
-- **版本表行归属**：`3.13 的 bugfix 到 2030-10`（2030-10 属于 3.14 行）不再判 supported——
-  表格按分支记录块校验数字归属（`audit._table_row_mismatch`）。
-- **跨语言日期**：`2024年10月7日` / `2024-10-07` / `October 7, 2024` / `Oct. 7, 2024` 归一后比较
-  （`util.extract_dates` / `date_matches`）；月份缩写 `Oct.` 不再被当作句末（否则引文丢月份）。
-- **引文质量**：Markdown/HTML 链接与图片目标（如 `[](/img/.../top.jpg)`）不再能作为支撑引文。
-- **版本号**：`Python 3.13` 的版本引用不再算作"缺失数字"，避免日期/特性句被误降级。
+- **Row attribution in version tables**: `3.13's bugfix is due 2030-10` (where 2030-10 belongs to the 3.14 row) is no longer judged supported —
+  tables now validate number attribution per branch record block (`audit._table_row_mismatch`).
+- **Cross-lingual dates**: `2024年10月7日` / `2024-10-07` / `October 7, 2024` / `Oct. 7, 2024` are compared after normalization
+  (`util.extract_dates` / `date_matches`); the month abbreviation `Oct.` is no longer treated as a sentence end (which used to drop the month from the quote).
+- **Quote quality**: Markdown/HTML link and image targets (e.g. `[](/img/.../top.jpg)`) can no longer serve as supporting quotes.
+- **Version numbers**: version references such as `Python 3.13` no longer count as a "missing number", avoiding false downgrades of date/feature sentences.
 
 ### Tests
-- 663 条测试全绿（skipped=1）；新增 `tests/test_r7_period.py` 8 条回归。
+- All 663 tests green (skipped=1); added 8 regressions in `tests/test_r7_period.py`.
 
-## v0.2.8 (unreleased) — 真实报告基准 dev split + 3 个误报修复
-
-### Added
-- **真实报告基准（`vr bench-real`）**：`bench/real/` 数据集（6 份报告 / 35 条标注 / 2 个域，
-  来源为真实网页快照，含 sha256 provenance）、双人独立标注（一致率 0.914，Cohen's κ=0.797）、
-  评分器（unsafe_recall / false_alarm_rate / exact / per-class / category_metrics / conflict_case_accuracy /
-  confusion matrix / disagreements）、`bench/real/spec.md` 与 `RESULTS.md`。
-  首跑：unsafe_recall 7/9、false_alarm 4/26、冲突 6/6、数字类 3/3 检出。
-- `tests/test_bench_real.py`、`tests/test_r6_bench_fixes.py`、`tests/test_r6_quote_choice.py`。
-
-### Fixed（基准首跑抓到并修复的误报）
-- 报告级**继承期间**不再要求出现在引文里（否则逐字支持的 claim 被降级）；
-- **日期型 value+unit**（2029 + 年）不再套用中文计量单位校验（英文 `2029-10` 曾误判）；
-- 同一数字出现在多个句子时，引文选择**优先词面重合度更高**的句子（440 亿的"重点平台"句曾挤掉逐字匹配句）。
-
-### Known gaps（基准测得，未修，写在 `bench/real/RESULTS.md` §3）
-- 表格页跨行数字定位（3.13 的 bugfix 行读到 3.14 的 2030-10）；
-- 无数值定性陈述（statement）无锚点 → not_found；
-- 跨语言日期/单位归一。
-
-## v0.2.7 (unreleased) — 证据包标准 + 真实网络基线 + 结构减法收尾
+## v0.2.8 (unreleased) — Real-report benchmark dev split + 3 false-alarm fixes
 
 ### Added
-- **证据包标准（`vr evidence`）**：`root` / `export` / `verify` / `anchor` 四个子命令；
-  确定性 zip（排序、固定时间戳，同一 run 两次导出字节一致）+ `PACK.json`（逐文件 sha256 + pack_root）；
-  离线验包链：快照实际哈希 vs ledger → `sources_sha256` vs manifest → manifest 锚 vs ledger →
-  zip 内 PACK.json 逐文件 → 可选 `--expect-root` 包外锚。实测整包自洽重写内部验包 rc=0、
-  带包外锚 rc=1（`anchor-mismatch`）。规范见 `docs/evidence-pack-v1.md`（含威胁模型与 CI 示例）。
-- **真实网络行为基线**：`test_r5_fetch.py` + 工作区 `network_snapshot.py` 覆盖 10 条固定路由
-  （200/GBK/302/404/软 404/WAF/超时/二进制/截断/5xx 重试），7 次运行字节一致。
-- `tests/helpers.py`：共享测试 fixture（make_claim/make_run/run_audit/write_verdicts）。
+- **Real-report benchmark (`vr bench-real`)**: the `bench/real/` dataset (6 reports / 35 annotations / 2 domains,
+  with real web snapshots as sources and sha256 provenance), independent double annotation (agreement 0.914, Cohen's κ=0.797),
+  scorer (unsafe_recall / false_alarm_rate / exact / per-class / category_metrics / conflict_case_accuracy /
+  confusion matrix / disagreements), `bench/real/spec.md` and `RESULTS.md`.
+  First run: unsafe_recall 7/9, false_alarm 4/26, conflicts 6/6, numeric class 3/3 detected.
+- `tests/test_bench_real.py`, `tests/test_r6_bench_fixes.py`, `tests/test_r6_quote_choice.py`.
+
+### Fixed (false alarms caught and fixed by the first benchmark run)
+- A report-level **inherited period** is no longer required to appear in the quote (otherwise verbatim-supported claims were downgraded);
+- **Date-typed value+unit** (2029 + 年) no longer goes through Chinese measurement-unit validation (English `2029-10` was misjudged);
+- When the same number appears in several sentences, quote selection **prefers the sentence with higher lexical overlap** (the "重点平台" sentence for 440 亿 used to crowd out the verbatim-matching sentence).
+
+### Known gaps (measured by the benchmark, not fixed, written up in `bench/real/RESULTS.md` §3)
+- Locating numbers that span rows on table pages (the 3.13 bugfix row read 2030-10 from 3.14);
+- Qualitative statements with no numbers and no anchor → not_found;
+- Cross-lingual date/unit normalization.
+
+## v0.2.7 (unreleased) — Evidence-pack standard + real-network baseline + wrapping up the structural subtraction
+
+### Added
+- **Evidence-pack standard (`vr evidence`)**: four subcommands `root` / `export` / `verify` / `anchor`;
+  a deterministic zip (sorted, fixed timestamps, byte-identical across two exports of the same run) + `PACK.json` (per-file sha256 + pack_root);
+  the offline verification chain: actual snapshot hashes vs ledger → `sources_sha256` vs manifest → manifest anchor vs ledger →
+  per-file PACK.json inside the zip → optional `--expect-root` external anchor. Measured: a self-consistent whole-pack rewrite still verifies internally with rc=0,
+  but yields rc=1 with the external anchor (`anchor-mismatch`). Spec in `docs/evidence-pack-v1.md` (including the threat model and a CI example).
+- **Real-network behavior baseline**: `test_r5_fetch.py` + workspace `network_snapshot.py` cover 10 fixed routes
+  (200/GBK/302/404/soft 404/WAF/timeout/binary/truncated/5xx retry), byte-identical across 7 runs.
+- `tests/helpers.py`: shared test fixtures (make_claim/make_run/run_audit/write_verdicts).
 
 ### Changed
-- **结构减法**：`verify._verify_claim_impl`（265 行/复杂度 63）拆成 8 个阶段函数；
-  `llm_verify.merge_host_verdicts`（219 行/46）拆成 context/validate/merge；
-  `fetch.fetch_one`（187 行/58）拆成 8 个阶段函数（42 行/12，fetch.py 最大复杂度 58→24）；
-  `evidence._check_contents`（187 行/51）拆成 9 个检查函数。
-  全库最大圈复杂度 63 → 51 → **50 以下**；每一步都由 `behavior_snapshot.py`（8 个离线场景）
-  与 `network_snapshot.py` 做逐字节等价校验。
-- `fanout._resolve_output`：修复 Windows `\\?\` 扩展路径前缀导致的随机 containment 误判
-  （实测约 1/8 概率失败）；新增 `tests/test_r5_fanout_path.py`。
+- **Structural subtraction**: `verify._verify_claim_impl` (265 lines / complexity 63) split into 8 phase functions;
+  `llm_verify.merge_host_verdicts` (219 lines / 46) split into context/validate/merge;
+  `fetch.fetch_one` (187 lines / 58) split into 8 phase functions (42 lines / 12, taking fetch.py's max complexity from 58 to 24);
+  `evidence._check_contents` (187 lines / 51) split into 9 check functions.
+  Max cyclomatic complexity of the whole codebase 63 → 51 → **below 50**; every step was checked for byte equivalence by `behavior_snapshot.py` (8 offline scenarios)
+  and `network_snapshot.py`.
+- `fanout._resolve_output`: fixes random containment misjudgments caused by the Windows `\\?\` extended path prefix
+  (measured at roughly a 1/8 failure rate); added `tests/test_r5_fanout_path.py`.
 
 ### Tests
-- 519 → **607** 条全部通过（skipped=1）；bench 仍为 recall 11/11、误报 1/16、已知边界 4/6。
+- 519 → **607** tests, all passing (skipped=1); bench still recall 11/11, false alarms 1/16, known boundaries 4/6.
 
-## v0.2.6 (unreleased) — 第三轮：P2 健壮性/安全/一致性
+## v0.2.6 (unreleased) — Third round: P2 robustness/safety/consistency
 
-> 依据：2026-11-25 审计报告 §6.3/§6.4。详见 `docs/R3-FIXES-2026-11.md`。
-> 测试 332 → **519**（新增 187 条 `tests/test_r3_*.py`）。
+> Basis: 2026-11-25 audit report §6.3/§6.4. See `docs/R3-FIXES-2026-11.md`.
+> Tests 332 → **519** (187 new in `tests/test_r3_*.py`).
 
 ### Fixed
-- **判定引擎**：`parse_date` 整串匹配（不再把"2025年7月15日发布"截成年初、非法日期返回 None）；
-  `quote_ratio` 大快照限界（1.3MB 从 13s → 0.11s，精确子串语义不变）；否定检测按子句窗口 +
-  奇偶翻转；`contradicted` 增加"数字在引文里"门槛；全角 `％` 归一；空文本 claim → not_found；
-  缺 `claim_id` 回退 `c-auto-N`；空/损坏 ledger → rc=2 可读错误；status/url 格式不合法 → V1 上限。
-- **输入解析**：docx zip 炸弹上限（条目/单条目/总量/压缩比）；PDF Flate 输出与页数上限；
-  `pdftotext` 仅从绝对 PATH 目录发现（阻断 CWD 投毒执行面）；HTML `<script>/<style>` 状态机
-  （字符串/注释内的结束标签不误判，未闭合保留后文）；mojibake 检测；>256MB 输入可读拒绝。
-- **抓取/搜索**：agent 阶段单次调用 + 单 URL 总 deadline + stdout 2MB 上限；GBK 页面
-  meta → utf-8 → gb18030 回退；4xx 不重试（408/429 除外）+ 指数退避；per-domain 域名归一；
-  `raw_html_sha256` 入 ledger/manifest；discover 1MB 响应上限 / `utf-8-sig` / 引擎错误汇总；
-  200+验证页（<800 字）拒收。
-- **产物口径**：`report.py` 直跑按 unsafe 返回 1/0 并写 Gate 行；陈旧 V3 ledger 回退确定性 +
-  `V3 stale` 警告；`run.py report` 复用同一 gate；repair 候选加主体/文本重合门槛，
-  `laundered`/`repaired_unsafe` 显式计数且 rc≠0，崩溃不留半写产物。
-- **CLI/配置/打包**：`--root` 全局；`last_root` 进解析链；`find_run` 校验并对跨 root 歧义报错；
-  `fetch.retries/per_domain/max_parallel` 接线、`verification.level=V1` 真生效、其余键列
-  `_reserved`；内置 `DEFAULT_CONFIG` + `data-files` 打包 config/schemas + CI 安装冒烟；
-  `build_hosts --check`（LF、无绝对路径、可复现）；版本 0.2.6。
-- **主体感知**：`locate_quote` 增加主体 token 评分/冲突标记（A 公司数字不再支撑 C 公司断言），
-  跨源 auto-match 按覆盖度/主体/词面相似度排序；`verify` 消费 `quote_subject_mismatch`；
-  `audit` 的 HTML 输入改走 ingest。
+- **Judgment engine**: `parse_date` matches the whole string (no longer truncating "2025年7月15日发布" to the start of the year; invalid dates return None);
+  `quote_ratio` bounded on large snapshots (1.3MB goes from 13s → 0.11s, exact-substring semantics unchanged); negation detection uses a clause window +
+  parity flipping; `contradicted` gains a "number is in the quote" threshold; full-width `％` normalized; empty-text claims → not_found;
+  missing `claim_id` falls back to `c-auto-N`; empty/corrupt ledgers → a readable rc=2 error; illegal status/url formats → capped at V1.
+- **Input parsing**: docx zip-bomb limits (entries / single entry / total / compression ratio); PDF Flate output and page-count limits;
+  `pdftotext` is discovered only from absolute PATH directories (closing a CWD-poisoning execution surface); an HTML `<script>/<style>` state machine
+  (closing tags inside strings/comments are not misdetected, unclosed ones keep the following text); mojibake detection; >256MB input rejected with a readable error.
+- **Fetching/search**: a single call per agent phase + a total per-URL deadline + a 2MB stdout cap; GBK page
+  meta → utf-8 → gb18030 fallback; no retry on 4xx (except 408/429) + exponential backoff; per-domain name normalization;
+  `raw_html_sha256` written into ledger/manifest; discover 1MB response cap / `utf-8-sig` / engine error aggregation;
+  rejection of 200 responses that are verification pages (<800 characters).
+- **Artifact policy**: running `report.py` directly returns 1/0 based on unsafe and writes a Gate line; a stale V3 ledger falls back to deterministic +
+  a `V3 stale` warning; `run.py report` reuses the same gate; repair candidates get subject/text-overlap thresholds,
+  with `laundered`/`repaired_unsafe` counted explicitly and rc≠0; a crash leaves no half-written artifacts.
+- **CLI/config/packaging**: global `--root`; `last_root` added to the resolution chain; `find_run` validates and reports cross-root ambiguity;
+  `fetch.retries/per_domain/max_parallel` wired up, `verification.level=V1` genuinely takes effect, other keys listed under
+  `_reserved`; built-in `DEFAULT_CONFIG` + `data-files` packaging of config/schemas + a CI install smoke test;
+  `build_hosts --check` (LF, no absolute paths, reproducible); version 0.2.6.
+- **Subject awareness**: `locate_quote` adds subject-token scoring/conflict marking (company A's number no longer supports a claim about company C);
+  cross-source auto-match ranks by coverage/subject/lexical similarity; `verify` consumes `quote_subject_mismatch`;
+  `audit`'s HTML input now goes through ingest.
 
 ### Tests
-- 519 条全部通过（skipped=1）；bench recall 11/11、误报 1/16、已知边界 4/6。
+- All 519 tests passing (skipped=1); bench recall 11/11, false alarms 1/16, known boundaries 4/6.
 
-## v0.2.5 (unreleased) — 审计后的 P1 修复（判定正确性 / 抓取 / V3 回填 / 门禁）
+## v0.2.5 (unreleased) — Post-audit P1 fixes (judgment correctness / fetching / V3 backfill / gate)
 
-> 依据：2026-11-25 审计报告 §6.2。详见 `docs/P1-FIXES-2026-11.md`。回归测试 219 → **332**。
-
-### Fixed
-- **英文报告**：支持 `.`/`!`/`?` 断句（小数/缩写/URL/域名保护），识别 `billion/million/trillion/percent`
-  等单位；无单位的小数/大整数也算强数字；多事实拆分不再静默丢弃含数字的 chunk
-  （实测 `495.50 billion` 事实曾从 ledger 消失）。
-- **引用解析**：`[1,2]` 检查全部被引来源（不再假报"张冠李戴"）；`[1-3]` 展开；
-  `【1】`、句号后置 `。[1]` 正确归属；多事实 chunk 继承整句引用（不再假报"未引用"）。
-- **方向/用词判定**：混合方向引文不再关闭方向检查（用数字邻近判定，判不出则降
-  `partially_supported`）；补齐 `涨价/降价/零增长/减亏` 等词表并引入 `flat`；短 claim
-  不再豁免用词检查（`营收500亿` vs `净利润500亿` 不再 supported）。
-- **中文数字**：归一化保数值（`30万亿` 不再变 300、`百分之十二点五` → 12.5%、`亿万` 不变）；
-  `万亿` 进入单位表。
-- **期间**：支持 `2024年1月`、`2024年1—6月`、`上半年`、`Q1`、`H1`、`2024-07`；
-  不同月份不再被当成同一期间而误报口径冲突。
-- **抓取**：`sources.jsonl` 并发写加锁（线程锁 + 跨进程锁文件）并原子写；子进程超时杀整棵
-  进程树（`util.run_capture`）；错误页/软 404 标记扩充并对 `status unknown` 生效；URL 控制
-  字符注入 blocked；RSS/Atom/XML/CSV/Markdown 作为文本接收；`max_bytes` 按 UTF-8 边界截断。
-- **V3 回填**：坏行整体拒绝（`--allow-partial` 保留旧行为）；重复 `claim_id` 拒绝；
-  verdict 必须带 `claim_sha256`（与 pack 绑定，拒绝跨 run/旧包/包外判定）；BOM 容错；
-  openai 后端默认直连（尊重 `fetch.use_proxy`）；多子代理顺序回填改为累积合并。
-- **CLI/配置**：环境变量优先于 `config/local.json`（与 README 一致）；`local.json` 类型错误
-  不再 traceback；`vr run` 部分源失败 → rc=1 + `completed_with_issues`；非 UTF-8 控制台不再崩。
-- **基准/CI**：`bench/cases.json` 增加 `meta` 门禁（改期望即 exit 1）；误报口径改为严格
-  supported（`0/16` → **`1/16`**，跨语言对照的 partially_supported 计入误报）；测试与基准
-  日期相对化（不再 2027-08 必然变红）；CI 去掉 `|| true`、加 `PYTHONUTF8`、加 CLI 冒烟与
-  `bench --write` 校验。
-
-### Added
-- `tests/test_p1_english.py`、`test_p1_audit_refs.py`、`test_p1_judgment.py`、`test_p1_fetch.py`、
-  `test_p1_llm.py`、`test_p1_cli.py`、`test_p1_bench.py`、`test_cli_e2e.py`（共 113 条）。
-- `docs/P1-FIXES-2026-11.md`。
-
-## v0.2.4 (unreleased) — 审计后的 7 个 P0 修复
-
-> 依据：2026-11-25 独立审计（7 路并行 + 端到端实测）。原则是"不放宽承诺，只兑现承诺"，
-> 拿不到证据就降级，不继续给 supported / V2 / V3。详见 `docs/P0-FIXES-2026-11.md`。
+> Basis: 2026-11-25 audit report §6.2. See `docs/P1-FIXES-2026-11.md`. Regression tests 219 → **332**.
 
 ### Fixed
-- **SSRF（P0）**：`fetch` 的 302 重定向现在逐跳重新校验，`ftp` 等非 http(s) 跳转与
-  内网/回环目标一律拒绝；响应 `final_url` 再校验一次。
-- **引文伪造（P0）**：`quote_match="exact"` 只在归一化后**连续子串**时成立；fuzzy（≥0.9）
-  降为 `partially_supported` + V1，不再判 supported。
-- **hash 锚定（P0）**：manifest 锚定状态参与证据级（无锚定 / ledger 文件被改 → 最高 V1）；
-  `manifest.sources_sha256` 现在会被校验（此前只写不读）。
-- **V3（P0）**：回填时重算快照哈希与锚定；只有确定性层为 V2 才授予 V3；快照失效的 claim
-  进 `jobs.json.blocked`，不再带着空摘录进入复核包。
-- **门禁/退出码（P0）**：`vr audit`、`scripts/audit.py`、`run.py audit` 合并为单一实现；
-  `partially_supported` / 部分来源失败 → 退出 1；无法核查 → 退出 2（此前分别为 0 / 1）。
-- **年份样数字（P0）**：`2024亿元`、`2023万辆` 不再被当成"年份"而整句丢弃；
-  4 位数字带非年份单位时按金额/数量处理。
-- **`--run` 数据损坏（P0）**：研究模式 run 默认拒绝就地复跑（exit 2，需 `--in-place`），
-  不再覆写其 `claims.verified.jsonl` / `verification.*` / manifest 计数。
+- **English reports**: support `.`/`!`/`?` sentence splitting (protecting decimals/abbreviations/URLs/domain names) and recognize units such as `billion/million/trillion/percent`;
+  unqualified decimals/large integers also count as strong numbers; multi-fact splitting no longer silently drops chunks that contain numbers
+  (measured: a `495.50 billion` fact once vanished from the ledger).
+- **Citation parsing**: `[1,2]` checks every cited source (no more false "wrong source" reports); `[1-3]` is expanded;
+  `【1】` and the post-period `。[1]` are attributed correctly; multi-fact chunks inherit the whole sentence's citations (no more false "uncited" reports).
+- **Direction/wording judgment**: mixed-direction quotes no longer switch off the direction check (judged by number proximity, and downgraded to
+  `partially_supported` when undecidable); completed the word lists for `涨价/降价/零增长/减亏` and introduced `flat`; short claims
+  are no longer exempt from the wording check (`营收500亿` vs `净利润500亿` is no longer supported).
+- **Chinese numerals**: normalization preserves the value (`30万亿` no longer becomes 300, `百分之十二点五` → 12.5%, `亿万` unchanged);
+  `万亿` added to the unit table.
+- **Periods**: support `2024年1月`, `2024年1—6月`, `上半年`, `Q1`, `H1`, `2024-07`;
+  different months are no longer treated as the same period and falsely reported as scope conflicts.
+- **Fetching**: `sources.jsonl` concurrent writes are locked (thread lock + cross-process lock file) and written atomically; a subprocess timeout kills the whole
+  process tree (`util.run_capture`); error-page/soft-404 markers expanded and applied to `status unknown`; URL control-character
+  injection blocked; RSS/Atom/XML/CSV/Markdown accepted as text; `max_bytes` truncation on UTF-8 boundaries.
+- **V3 backfill**: bad lines reject the whole file (`--allow-partial` keeps the old behavior); duplicate `claim_id` rejected;
+  a verdict must carry `claim_sha256` (bound to the pack, so cross-run/old-pack/out-of-pack verdicts are rejected); BOM tolerance;
+  the openai backend connects directly by default (respecting `fetch.use_proxy`); sequential backfill from multiple subagents becomes cumulative merging.
+- **CLI/config**: environment variables take precedence over `config/local.json` (consistent with the README); type errors in `local.json`
+  no longer traceback; partial source failure in `vr run` → rc=1 + `completed_with_issues`; non-UTF-8 consoles no longer crash.
+- **Bench/CI**: `bench/cases.json` gains a `meta` gate (changing expectations exits 1); the false-alarm definition tightened to strict
+  supported (`0/16` → **`1/16`**, with cross-lingual partially_supported controls counted as false alarms); test and benchmark
+  dates relativized (no longer guaranteed red by 2027-08); CI drops `|| true`, adds `PYTHONUTF8`, and adds a CLI smoke test and
+  `bench --write` validation.
 
 ### Added
-- `tests/test_p0_regressions.py`（19 条）逐条锁死上述 7 个 P0。
-- `docs/P0-FIXES-2026-11.md`：修复说明、行为变化、仍未解决项。
+- `tests/test_p1_english.py`, `test_p1_audit_refs.py`, `test_p1_judgment.py`, `test_p1_fetch.py`,
+  `test_p1_llm.py`, `test_p1_cli.py`, `test_p1_bench.py`, `test_cli_e2e.py` (113 in total).
+- `docs/P1-FIXES-2026-11.md`.
+
+## v0.2.4 (unreleased) — The 7 post-audit P0 fixes
+
+> Basis: the independent 2026-11-25 audit (7 parallel tracks + end-to-end measurement). The principle is "don't loosen the promises, just keep them":
+> when the evidence is unavailable, downgrade rather than keep handing out supported / V2 / V3. See `docs/P0-FIXES-2026-11.md`.
+
+### Fixed
+- **SSRF (P0)**: `fetch`'s 302 redirects are now re-validated hop by hop; non-http(s) redirects such as `ftp` and
+  intranet/loopback targets are always rejected; the response `final_url` is validated once more.
+- **Quote forgery (P0)**: `quote_match="exact"` holds only for a **contiguous substring** after normalization; fuzzy (≥0.9)
+  is downgraded to `partially_supported` + V1 and no longer judged supported.
+- **hash anchoring (P0)**: the manifest anchor state participates in the evidence level (no anchor / ledger file modified → V1 max);
+  `manifest.sources_sha256` is now validated (previously written but never read).
+- **V3 (P0)**: backfill recomputes snapshot hashes and anchors; V3 is granted only when the deterministic layer is V2; claims whose snapshot is invalid
+  go into `jobs.json.blocked` instead of entering the review pack with an empty excerpt.
+- **Gate/exit codes (P0)**: `vr audit`, `scripts/audit.py`, `run.py audit` merged into a single implementation;
+  `partially_supported` / partial source failure → exit 1; unable to verify → exit 2 (previously 0 / 1).
+- **Year-like numbers (P0)**: `2024亿元`, `2023万辆` are no longer treated as "years" and dropped along with the sentence;
+  4-digit numbers with a non-year unit are handled as amount/quantity.
+- **`--run` data corruption (P0)**: research-mode runs refuse in-place re-runs by default (exit 2, needs `--in-place`), and no longer
+  overwrite their `claims.verified.jsonl` / `verification.*` / manifest counts.
+
+### Added
+- `tests/test_p0_regressions.py` (19 tests) pins each of the 7 P0s above.
+- `docs/P0-FIXES-2026-11.md`: fix notes, behavior changes, and the items still open.
 
 ### Tests
-- 200 → **219** 条，全部通过（skipped=1）；`bench.py` 仍为 11/11；误报口径收紧后为 1/16（见 v0.2.5）。
+- 200 → **219** tests, all passing (skipped=1); `bench.py` still 11/11; 1/16 after the false-alarm definition was tightened (see v0.2.5).
 
-## v0.2.3 (2026-11-24) — V3 用「宿主 agent / 子代理」当复核者
+## v0.2.3 (2026-11-24) — Using the host agent / subagent as the V3 verifier
 
 ### Added
-- **宿主复核模式（host mode，零 API key）**：`vr audit --llm host` 生成
-  `llm-verification/host/pack.md`（含逐条 prompt 与严格输出契约）与空的
-  `verdicts.jsonl`；宿主 agent 或其开的子代理读包后写 JSONL 判定，
-  再用 `vr verify-host --run <id> --verdicts <file>`（或 `audit ... --verdicts`）回填。
-  - 复核包默认列出**全部事实 claim**：确定性层无法知道哪条 `supported` 其实是错的
-    （例如把「A 高于 B」写反）。`--only-unsafe` 可只收不确定项。
-  - 校验严格：未知 `claim_id` / 非法 verdict / 坏 JSON 会被拒绝并计数；
-    缺失的 claim 保留确定性结论并标 `llm_verdict=skipped`；只有**更严格**的判定才覆盖确定性结论。
-- `--llm auto` 在未配置外部复核模型时**自动生成宿主复核包**并在 audit.md 标「待回填」，
-  不再静默跳过 V3。
-- 实测：比较级方向写反（来源「A 120 高于 B 100」，报告写「B 100 高于 A 120」）
-  确定性判 `supported`，宿主 V3 复核判 `contradicted`；证据包
-  `runs/20261124-224318-host-v3-demo/`，记录见 `bench/RESULTS-semantic.md`。
-- `vr verify-host` 命令（`cli.py` 新增映射）。
+- **Host review mode (host mode, zero API key)**: `vr audit --llm host` generates
+  `llm-verification/host/pack.md` (with the per-claim prompt and the strict output contract) and an empty
+  `verdicts.jsonl`; the host agent or a subagent it spawns reads the pack, writes the JSONL verdicts,
+  then backfills them with `vr verify-host --run <id> --verdicts <file>` (or `audit ... --verdicts`).
+  - The review pack lists **every fact claim** by default: the deterministic layer cannot know which `supported` claim is actually wrong
+    (e.g. a reversed "A > B"). `--only-unsafe` narrows it to uncertain items only.
+  - Strict validation: unknown `claim_id` / illegal verdict / bad JSON are rejected and counted;
+    a missing claim keeps its deterministic conclusion and is marked `llm_verdict=skipped`; only a **stricter** verdict overrides the deterministic conclusion.
+- When no external verifier is configured, `--llm auto` **automatically generates a host review pack** and marks audit.md as "awaiting backfill",
+  instead of silently skipping V3.
+- Measured: with a reversed comparison (source "A 120 > B 100", report "B 100 > A 120"),
+  the deterministic pass judges `supported` while the host V3 review judges `contradicted`; evidence pack in
+  `runs/20261124-224318-host-v3-demo/`, write-up in `bench/RESULTS-semantic.md`.
+- `vr verify-host` command (new mapping in `cli.py`).
 
 ### Changed
-- V3 的定位明确为「宿主 agent 就是复核者」：本机模型走 DeepSeek Harness 账号态 provider，
-  没有可直接调用的明文 API key；子代理继承当前会话模型且与写作者上下文隔离，满足 writer ≠ judge。
-- 文档：SKILL.md / README / docs/AUDIT-2026-11.md §11 增加宿主复核协议与边界说明。
+- V3's positioning is now explicitly "the host agent is the verifier": the local model runs through the DeepSeek Harness account-based provider,
+  with no plaintext API key available for direct calls; subagents inherit the current session's model and are isolated from the writer's context, satisfying writer ≠ judge.
+- Docs: SKILL.md / README / docs/AUDIT-2026-11.md §11 gain the host review protocol and its boundaries.
 
 ### Tests
-- 194 → **200** 条（新增 `tests/test_host_verify.py`：pack 生成、verdict 回填翻转、
-  坏行拒绝、缺失保留、`--only-unsafe` 收窄）。
+- 194 → **200** (new `tests/test_host_verify.py`: pack generation, verdict backfill flipping,
+  bad-line rejection, retention of missing claims, `--only-unsafe` narrowing).
 
-## v0.2.2 (2026-11-24) — 把最后一圈闭环接上
+## v0.2.2 (2026-11-24) — Closing the last loop
 
 ### Added
-- **V3 独立语义复核接线**：`vr audit --llm auto|none|command|openai`。
-  `auto` 只在配置了复核模型时运行；未运行会在 `outputs/audit.md` 明确写
-  「V3 未运行 + 原因 + 如何启用」，不假装跑过。LLM 比确定性更宽松时不覆盖确定性结论，
-  复核命令挂掉也不影响审计主体。
-- **PDF / Word 输入**：新增 `scripts/ingest.py`。docx 用标准库（zip + XML）；
-  PDF 后端降级 `pypdf → PyPDF2 → PyMuPDF → pdfminer → pdftotext → 内置 stdlib`。
-  CJK/CID 编码与扫描件按「可读率 <30%」诚实失败并给出建议，不输出乱码。
-- **修复闭环**：`repair.py` 为每条问题 claim 生成 0–3 条改写候选（引文必为快照原样切片），
-  `--apply safest|aggressive` 应用后自动重跑确定性核查，写 `claims.repaired.jsonl`，
-  不覆盖原 ledger；判定变差自动回滚并标 `rejected_regression`。
-- **口径词检查**：claim 漏掉「规模以上 / 重点平台 / 上市公司 / 样本」等限定词，
-  或来源口径比断言更窄 → `partially_supported`。
-- **中文数字归一**：`百分之三十`、`三成`、`三千五百万` 归一后再比对。
-- **近似引用告警**：无精确锚点时找 ±1% 内的最近数字，判 `partially_supported` 并写差异百分比。
-- git 仓库初始化 + `.github/workflows/ci.yml`（Ubuntu/Windows × Py3.10–3.13 跑单测与基准，
-  另有「基准两次结果必须一致」的可复现性 job）；`ruff` 配置。
+- **V3 independent semantic review wiring**: `vr audit --llm auto|none|command|openai`.
+  `auto` runs only when a verifier is configured; when it does not run, `outputs/audit.md` explicitly states
+  "V3 did not run + why + how to enable it" and never pretends it ran. When the LLM is more lenient than the deterministic layer it does not override the deterministic conclusion,
+  and a crashed verifier command does not affect the audit itself.
+- **PDF / Word input**: new `scripts/ingest.py`. docx uses the standard library (zip + XML);
+  the PDF backend degrades `pypdf → PyPDF2 → PyMuPDF → pdfminer → pdftotext → built-in stdlib`.
+  CJK/CID encodings and scanned pages fail honestly at "readable ratio <30%" with suggestions instead of emitting garbled text.
+- **Repair loop**: `repair.py` generates 0–3 rewrite candidates per problematic claim (quotes are always verbatim slices of the snapshot);
+  `--apply safest|aggressive` applies one and then automatically re-runs deterministic verification, writing `claims.repaired.jsonl`,
+  without overwriting the original ledger; a worsened verdict is rolled back automatically and marked `rejected_regression`.
+- **Scope-word check**: a claim that omits qualifiers such as 「规模以上 / 重点平台 / 上市公司 / 样本」,
+  or whose source scope is narrower than the assertion → `partially_supported`.
+- **Chinese numeral normalization**: `百分之三十`, `三成`, `三千五百万` are normalized before comparison.
+- **Approximate-quote warning**: with no exact anchor, the nearest number within ±1% is found, judged `partially_supported`, and the difference percentage is recorded.
+- git repository initialization + `.github/workflows/ci.yml` (unit tests and benchmarks on Ubuntu/Windows × Py3.10–3.13,
+  plus a "two benchmark runs must agree" reproducibility job); `ruff` configuration.
 
 ### Fixed
-- 图片 URL / 日期路径里的数字（`.../2018/0510/x.jpg`）不再被当成近似匹配证据，
-  否则会产生假的「张冠李戴」指控。
-- `canonical_number` 对超过 15 位的数字串返回 None（文件名/ID 会退化成浮点指数导致假匹配）。
-- 中文数字引文（`百分之三十`）与 claim（`30%`）之间的单位检查不再误判。
+- Numbers in image URLs / date paths (`.../2018/0510/x.jpg`) are no longer used as approximate-match evidence,
+  which used to produce false "wrong source" accusations.
+- `canonical_number` returns None for digit strings longer than 15 characters (file names/IDs degraded into float exponents and caused false matches).
+- Unit checks between Chinese-numeral quotes (`百分之三十`) and claims (`30%`) no longer misjudge.
 
 ### Changed
-- 版本号单源：`scripts/cli.py` 从 `pyproject.toml` 读取，测试断言与 `SKILL.md` 一致。
-- 清理仓库冗余：删除可再生的 `hosts/` 生成副本（改为 `.gitignore` + 一条命令生成）、
-  未使用的 `library/` 脚手架、过时的 `MIGRATION.md`、旧 demo run、`config/local.json`、
-  以及所有 `__pycache__`。
+- Single source for the version number: `scripts/cli.py` reads it from `pyproject.toml`, and test assertions match `SKILL.md`.
+- Repository cleanup: deleted regenerable generated `hosts/` copies (now `.gitignore`d + generated by one command),
+  the unused `library/` scaffold, the outdated `MIGRATION.md`, old demo runs, `config/local.json`,
+  and all `__pycache__`.
 
 ### Tests
-- 155 → **194** 条，全部通过（新增 `test_ingest.py`、`test_repair_rewrite.py`、`test_llm_audit.py`）。
+- 155 → **194**, all passing (new `test_ingest.py`, `test_repair_rewrite.py`, `test_llm_audit.py`).
 
-## v0.2.1 (2026-11-24) — 把「准不准」变成可测的数字
+## v0.2.1 (2026-11-24) — Turning "how accurate is it" into a measurable number
 
 ### Added
-- **公开离线基准 `bench/`**：`bench/cases.json`（9 个核心用例 + 5 个「已知能力边界」用例）、
-  `scripts/bench.py`、`bench/RESULTS.md`、`vr bench`。
-  当前实测：注入错误检出 11/11，对照误报 0/16；已知边界 2/5 达到期望（明示，不删除）。
-  退出码/阈值可作 CI 门禁。
-- **hash 根锚定**：抓取时把 `snapshot_hashes` + `sources_sha256` 写入 `manifest.json`；
-  verify 比对 manifest 与 `sources.jsonl`，不一致判 `ledger-mismatch` → `not_found`。
-  这样「改快照 + 改 ledger hash」也会被发现。
-- `verification.json` 新增 `manifest_anchors`、`duplicate_sources`。
-- `self-check/*-check.json`：`report` / `audit` 现在对生成物跑确定性自检（`checks.py` 终于接线）。
+- **Public offline benchmark `bench/`**: `bench/cases.json` (9 core cases + 5 "known capability boundary" cases),
+  `scripts/bench.py`, `bench/RESULTS.md`, `vr bench`.
+  Current measurement: injected-error detection 11/11, control false alarms 0/16; known boundaries 2/5 meet expectations (stated openly, not deleted).
+  Exit codes/thresholds can serve as a CI gate.
+- **hash root anchoring**: at fetch time `snapshot_hashes` + `sources_sha256` are written into `manifest.json`;
+  verify compares the manifest against `sources.jsonl` and judges `ledger-mismatch` → `not_found` on mismatch.
+  This way "edit the snapshot + edit the ledger hash" is caught too.
+- `verification.json` gains `manifest_anchors` and `duplicate_sources`.
+- `self-check/*-check.json`: `report` / `audit` now run deterministic self-checks on their artifacts (`checks.py` is finally wired up).
 
 ### Fixed
-- 重复内容来源不再冒充独立佐证：`duplicate_of` + notes + 证据级别降到 V1。
-- `parse_date` 不再丢月份（`2025年7月`、`20250718`、`2025/07`、`2025.07` 正确解析）。
-- `llm_verify._excerpt` 改为空白不敏感定位，与确定性匹配口径一致（避免有效 claim 被 LLM 误杀）。
-- `llm_verify` 发现 `claims.jsonl` 比 `claims.verified.jsonl` 新时告警，提示先跑 `vr verify`。
-- 引文最小上下文阈值改为「至少 4 个 CJK 字符」，修掉 `2024年营收10亿元` 这类短句被拒绝的问题。
+- Duplicate-content sources no longer pose as independent corroboration: `duplicate_of` + notes + evidence level dropped to V1.
+- `parse_date` no longer drops the month (`2025年7月`, `20250718`, `2025/07`, `2025.07` parse correctly).
+- `llm_verify._excerpt` now locates whitespace-insensitively, consistent with the deterministic matching policy (so valid claims are not killed by the LLM).
+- `llm_verify` warns when `claims.jsonl` is newer than `claims.verified.jsonl`, suggesting `vr verify` first.
+- The minimum quote context threshold is now "at least 4 CJK characters", fixing the rejection of short sentences such as `2024年营收10亿元`.
 
 ### Changed
-- `audit` 的 `passed` 只算 `supported` / `inference`，`partially_supported` 单独计为「证据不足」。
-- 同期间同单位但指标不同的数字改为按「单位+期间」分组列出（不冒充冲突），并截断到 6 条。
-- `SKILL.md` / `PROJECT.md` / `docs/STRATEGY.md` / `docs/AUDIT-2026-11.md` 指标与边界同步更新。
+- `audit`'s `passed` counts only `supported` / `inference`; `partially_supported` is counted separately as "insufficient evidence".
+- Numbers with the same period and unit but different metrics are now listed grouped by "unit + period" (not posing as conflicts), truncated to 6 entries.
+- Metrics and boundaries in `SKILL.md` / `PROJECT.md` / `docs/STRATEGY.md` / `docs/AUDIT-2026-11.md` updated in sync.
 
 ### Tests
-- 142 → **155** 条，全部通过（新增 `test_bench.py`、`test_anchors.py`）。
+- 142 → **155**, all passing (new `test_bench.py`, `test_anchors.py`).
 
-## v0.2.0 (2026-11-24) — 从「生成可核查报告」转向「核查已有报告」
+## v0.2.0 (2026-11-24) — Shifting from "generate verifiable reports" to "verify existing reports"
 
-定位切换：主入口从 `run`（生成）变为 `audit`（核查）。依据见 `docs/STRATEGY.md`，
-问题证据与修复对照见 `docs/AUDIT-2026-11.md`。
+Positioning shift: the main entry point moves from `run` (generate) to `audit` (verify). The rationale is in `docs/STRATEGY.md`,
+and problem evidence with the fix mapping is in `docs/AUDIT-2026-11.md`.
 
 ### Added
-- `scripts/audit.py`：报告 → 自动解析/断句/引用解析 → 抓取快照 → 数字锚点定位 →
-  **从快照原样切引文** → claim ledger → 证据包。产出 `outputs/audit.md/json`。
-- `scripts/conflicts.py`：跨来源数值冲突检测（同单位 + 同期间 + 同指标 + 不同来源），
-  另报「同期间不同指标」的低置信组。
-- 张冠李戴检测：数字不在所引快照里但在另一个来源里 → 给出「应改为 sX」。
-- 未引用检测：有数字但没有引用 → 自动在全部来源中搜索并给出「建议补引用」。
-- `scripts/cli.py` + `pyproject.toml`：`vr` / `veriresearch` 命令，含 `doctor`。
-- `recipes/report-verification.md` 重写为核查配方；`examples/market-research/` 新增
-  埋错报告与期望输出。
-- `docs/STRATEGY.md`（定位决策书）、`docs/AUDIT-2026-11.md`（技术审计与修复对照）、
-  `research/competitor-scan-2026-11.md`（同类项目一手调研）。
+- `scripts/audit.py`: report → automatic parsing/sentence splitting/reference resolution → snapshot fetch → numeric anchor localization →
+  **cutting quotes verbatim from the snapshot** → claim ledger → evidence pack. Produces `outputs/audit.md/json`.
+- `scripts/conflicts.py`: cross-source numeric conflict detection (same unit + same period + same metric + different sources),
+  plus low-confidence groups of "same period, different metric".
+- Wrong-source detection: the number is not in the cited snapshot but is in another source → suggests "should change to sX".
+- Uncited detection: numbers with no citation → searched automatically across all sources, with "suggest adding a citation".
+- `scripts/cli.py` + `pyproject.toml`: the `vr` / `veriresearch` commands, including `doctor`.
+- `recipes/report-verification.md` rewritten as a verification recipe; `examples/market-research/` gains
+  a report with planted errors and the expected output.
+- `docs/STRATEGY.md` (positioning decision doc), `docs/AUDIT-2026-11.md` (technical audit and fix mapping),
+  `research/competitor-scan-2026-11.md` (first-hand research on peer projects).
 
 ### Changed
-- 核查硬化：方向/否定一致性（相反 → `contradicted`）、文本重合度、引文过短保护、
-  hash/来源绑定缺失最高 V1、`status` 未知不再当 200。
-- 新增 `unsafe` 口径（not_found + contradicted + partially_supported + stale + ambiguous）；
-  `verify` / `report` / `audit` 发现问题即非零退出（可做发布前门禁）。
-- citation coverage 只统计叙述正文（排除生成表格），不再自证 100%。
-- `report.md` 拆出「证据不足（不得当作事实使用）」小节，`partially_supported` 不再混入已核事实。
-- 抓取：真实状态或 `status_source=unknown`；错误页识别并拒收；`fetch.use_proxy`（默认直连）；
-  按 content-type 分流、`fetch.max_bytes` 截断；scrapling 超时；`sources.jsonl` 追加不覆盖、
-  同 URL 复用、`source_id` 稳定。
-- 搜索：`discover` 增加相关性门槛，返回无关结果时报错而不是假装成功。
-- 可移植性：移除硬编码 `D:\VeriResearch\runs`；输出根六段解析；`find_run` 支持
-  `--root`/env/config/last_root；并发建 run 重试；配置原子写、只读目录不崩、EOF 回退。
-- `SKILL.md` / `PROJECT.md` / `README.md` 按新定位重写。
-- hosts 重新生成（0.2.0，含 audit/conflicts/docs），复制到别处可用（实测 output_root 落到 `~/VeriResearch/runs`）。
+- Verification hardening: direction/negation consistency (opposite → `contradicted`), text overlap, too-short quote protection,
+  missing hash/source binding capped at V1, unknown `status` no longer treated as 200.
+- New `unsafe` definition (not_found + contradicted + partially_supported + stale + ambiguous);
+  `verify` / `report` / `audit` exit non-zero when issues are found (usable as a pre-release gate).
+- citation coverage counts only the narrative body (generated tables excluded) and no longer self-certifies 100%.
+- `report.md` splits out an "insufficient evidence (must not be used as fact)" section; `partially_supported` is no longer mixed into verified facts.
+- Fetching: real status or `status_source=unknown`; error pages detected and rejected; `fetch.use_proxy` (direct connection by default);
+  content-type routing, `fetch.max_bytes` truncation; scrapling timeouts; `sources.jsonl` appends instead of overwriting,
+  same-URL reuse, stable `source_id`.
+- Search: `discover` gains a relevance threshold and errors out instead of pretending to succeed when results are irrelevant.
+- Portability: removed the hard-coded `D:\VeriResearch\runs`; six-stage output-root resolution; `find_run` supports
+  `--root`/env/config/last_root; retries when creating runs concurrently; atomic config writes, no crash on read-only directories, EOF fallback.
+- `SKILL.md` / `PROJECT.md` / `README.md` rewritten for the new positioning.
+- hosts regenerated (0.2.0, including audit/conflicts/docs), usable when copied elsewhere (measured: output_root lands in `~/VeriResearch/runs`).
 
 ### Fixed
-- `_read_urls` 把 JSONL 当 JSON 解析崩溃；缺文件直接 traceback。
-- `--agent-command` 在默认 `mode=local` 下不生效。
-- `verification.llm.enabled=false` 无效；`llm_verify` 未配置模型时不给下一步。
-- Windows BOM 导致 `read_json`/claims/报告读取失败。
-- `schemas/claim.schema.json` 缺新字段（`additionalProperties: false` 会判非法）。
+- `_read_urls` crashed by parsing JSONL as JSON; a missing file produced a raw traceback.
+- `--agent-command` had no effect under the default `mode=local`.
+- `verification.llm.enabled=false` was ineffective; `llm_verify` gave no next step when no model was configured.
+- Windows BOM caused `read_json`/claims/report reads to fail.
+- `schemas/claim.schema.json` was missing new fields (which `additionalProperties: false` then judged illegal).
 
 ### Tests
-- 57 → **142** 条，全部通过。新增 `test_audit.py` / `test_conflicts.py` /
-  `test_verify_hardening.py` / `test_fetch_fixes.py` / `test_portability.py`。
+- 57 → **142**, all passing. New `test_audit.py` / `test_conflicts.py` /
+  `test_verify_hardening.py` / `test_fetch_fixes.py` / `test_portability.py`.
 
-### Known limits（未修，见 `docs/AUDIT-2026-11.md` 第 9 节；v0.2.1 已修大部分）
-- 语义层（夸大、范围、相关性、论证质量）仍需独立 LLM 或人工。
-- `inference` 可被滥用（报告必须显式标注）。
-- `published_at` 依赖抓取路径（`scrapling:get` 只产 md）。
-- 中文省略号拼接引文、中文数字换算、四舍五入引用会假阴性。
-- 无 git/CI（`bench.py` 已可作门禁）。
+### Known limits (not fixed; see `docs/AUDIT-2026-11.md` §9; v0.2.1 fixed most of them)
+- The semantic layer (exaggeration, scope, relevance, argument quality) still needs an independent LLM or a human.
+- `inference` can be abused (reports must label it explicitly).
+- `published_at` depends on the fetch path (`scrapling:get` produces md only).
+- Chinese ellipsis-joined quotes, Chinese numeral conversion, and rounded citations produce false negatives.
+- No git/CI (`bench.py` can already serve as a gate).
 
-## v0.1.2 — 证据链硬化
-快照路径 containment、hash 重算、数字 token 边界、claim 数字/单位校验、`published_at`、
-`claim_id` 校验、`ambiguous`、coverage 重算、SSRF 防护、`quote_match`、来源独立性、
-`--workers` 并发核查、`repair.py`。
+## v0.1.2 — Evidence-chain hardening
+Snapshot path containment, hash recomputation, numeric token boundaries, claim number/unit validation, `published_at`,
+`claim_id` validation, `ambiguous`, coverage recomputation, SSRF protection, `quote_match`, source independence,
+`--workers` concurrent verification, `repair.py`.
 
 ## v0.1 — MVP
-CLI + claim schema + 并行抓取（按域名限流/重试/去重/可选 agent fallback）+ 任务级 fan-out +
-快照 + 确定性核查 + 独立 LLM 核查 + 存储位置询问 + 报告骨架 + 宿主包。
+CLI + claim schema + parallel fetching (per-domain rate limiting/retries/dedup/optional agent fallback) + task-level fan-out +
+snapshots + deterministic verification + independent LLM verification + a prompt for the storage location + report skeleton + host packages.

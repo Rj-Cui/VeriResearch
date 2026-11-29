@@ -1,200 +1,200 @@
-# VeriResearch 定位决策书（2026-11-24）
+# VeriResearch positioning decision (2026-11-24)
 
-> 这份文档回答四个问题：项目现在有什么问题、和同类项目比强在哪弱在哪、目标用户到底该是谁、接下来往哪走。
-> 技术证据见 [`AUDIT-2026-11.md`](AUDIT-2026-11.md)，竞品一手资料见 [`../research/competitor-scan-2026-11.md`](../research/competitor-scan-2026-11.md)。
+> This document answers four questions: what problems the project has now, where it is strong and weak versus comparable projects, who exactly the target users should be, and where to go next.
+> For technical evidence see [`AUDIT-2026-11.md`](AUDIT-2026-11.md); for first-hand competitor material see [`../research/competitor-scan-2026-11.md`](../research/competitor-scan-2026-11.md).
 
-## 0. 结论先行
+## 0. Conclusion first
 
-**不要继续做「又一个 deep research 报告生成器」；把产品重心切到「给已经写好的报告做可核查性审计」。**
+**Stop building "yet another deep research report generator"; shift the product focus to "verifiability audits of reports that are already written".**
 
-- 现有代码的资产是**证据链引擎**（来源快照 + 逐条判定 + 可复验证据包），不是报告生成。生成部分（discover/fetch/fanout/report 骨架）是商品化能力，且赛道已被 30k★ 开源项目和四家大厂 SaaS 占满。
-- 现有代码最大的产品缺陷也在这里暴露得最清楚：**从「一份报告」到「可核查的 claim ledger」这一步是手工的**。项目给了核查器，却没给「把报告变成 claim」的入口，于是普通用户根本用不起来。
-- 因此本次改造把入口从 `run`（生成）切到 `audit`（核查），并新建跨来源冲突检测。
+- The existing code's asset is the **evidence-chain engine** (source snapshots + per-claim verdicts + a re-verifiable evidence pack), not report generation. The generation part (the discover/fetch/fanout/report skeleton) is a commoditized capability, and that space is already saturated by 30k★ open-source projects and four major vendors' SaaS.
+- The biggest product defect of the existing code is also exposed most clearly here: **the step from "a report" to "a verifiable claim ledger" is manual**. The project provides a verifier but no entry point for "turn a report into claims", so ordinary users simply cannot get started.
+- This overhaul therefore moves the entry point from `run` (generation) to `audit` (verification), and adds cross-source conflict detection.
 
-**目标用户确立为：用 AI 写研究报告、但必须为报告内容签字的中文知识工作者团队**（行研/咨询分析师、投资与尽调研究员、内容主编与运营负责人、合规/风控审阅），以 **AI agent 驱动**（Claude Code / Cherry Studio / DeepSeek Harness）为主入口，CLI 只作为引擎。
+**The target users are: Chinese-language knowledge-worker teams that write research reports with AI but must sign off on the content** (industry/consulting analysts, investment and due-diligence researchers, content editors and operations leads, compliance/risk reviewers), with **AI agents** (Claude Code / Cherry Studio / DeepSeek Harness) as the primary entry point and the CLI only as the engine.
 
 ---
 
-## 1. 这个项目现在有什么问题
+## 1. What problems the project has now
 
-分三层，全部有可复现证据（详见 `AUDIT-2026-11.md`）。
+Three layers, all with reproducible evidence (see `AUDIT-2026-11.md` for details).
 
-### 1.1 产品层：最贵的动作没人做
+### 1.1 Product layer: the most expensive action is left to nobody
 
-| 现象 | 证据 | 后果 |
+| Symptom | Evidence | Consequence |
 |---|---|---|
-| 没有「把报告变成 claim」的命令 | `scripts/` 原文件清单里只有 fetch/verify/report，无 extract/audit；`SKILL.md:64` 把「抽取 claim」写成宿主 agent 的活儿 | 用户必须先手写 JSONL（含逐字引文）才能用上核查器 → 实际只有作者能用 |
-| 产出是「核查表 + 壳」 | `report.py` 渲染的是 claim 表格；正文靠人工 `--narrative` | 作为「报告生成器」完全没有竞争力 |
-| 无对比基准 / 无量化指标 | 仓库无 `bench/`，README 只有一个手工 demo | 无法证明「核查有效」，也就无法对外承诺 |
+| No command that "turns a report into claims" | The original file list under `scripts/` had only fetch/verify/report, no extract/audit; `SKILL.md:64` describes "extracting claims" as the host agent's job | Users must hand-write JSONL (with verbatim quotes) before they can use the verifier → in practice only the author can use it |
+| The output is "a verification table + a shell" | `report.py` renders claim tables; the body text has to be supplied manually via `--narrative` | Completely uncompetitive as a "report generator" |
+| No comparison benchmark / no quantitative metrics | The repo had no `bench/`, and the README had only one manual demo | Cannot prove that "verification works", and therefore cannot make external promises |
 
-### 1.2 证据链层：承诺强于实现（P0）
+### 1.2 Evidence-chain layer: promises stronger than the implementation (P0)
 
-- **只校验数字，不校验语义**：`verify.py` 的检查项只有 value/period/unit + claim 数字是否在引文中。实测 claim「公司业绩大幅下滑」+ 引文取自「同比下降30%」→ 判 `supported / V2 / high`；claim「净利润500亿元」+ 引文「营收500亿元」→ 也 `supported`。
-- **hash 可绕过**：删掉 `content_hash` 或写成全零，`hash_verified=False` 但仍给 V2；「快照可信」不成立。
-- **404 被记成 200**：默认 Scrapling 路径拿不到真实状态码，`status = status or 200` 兜底，错误页可进入证据链。
-- **时效检查永不触发**：默认抓取路径不提取 `published_at`（demo 三个真实来源全为空），`stale` 不可达。
-- 结论：**README 里「404/5xx 判失败」「url/fetched_at/status 参与判定」「hash 不一致判失败」这些句子当时是不成立的**。对主打「可信」的产品，这是最伤的一类问题：不是能力弱，是宣称与实现不符。
+- **Only numbers are checked, not semantics**: the checks in `verify.py` covered only value/period/unit + whether the claim's numbers appear in the quote. Measured: claim "公司业绩大幅下滑" ("company performance fell sharply") + quote taken from "同比下降30%" ("down 30% year on year") → judged `supported / V2 / high`; claim "净利润500亿元" ("net profit of RMB 50 billion") + quote "营收500亿元" ("revenue of RMB 50 billion") → also `supported`.
+- **The hash can be bypassed**: delete `content_hash` or write all zeros → `hash_verified=False` but V2 is still assigned; "snapshots are trustworthy" does not hold.
+- **404 is recorded as 200**: the default Scrapling path could not obtain the real status code and fell back to `status = status or 200`, so error pages could enter the evidence chain.
+- **The freshness check never fires**: the default fetch path does not extract `published_at` (all three real sources in the demo were empty), making `stale` unreachable.
+- Conclusion: **the README statements "404/5xx counts as failure", "url/fetched_at/status participate in the verdict", and "a hash mismatch counts as failure" were false at the time**. For a product that sells "trustworthiness", this is the most damaging class of problem: not weak capability, but claims that do not match the implementation.
 
-### 1.3 工程层：装上就跑不起来
+### 1.3 Engineering layer: it cannot even run once installed
 
-- `config.py` 硬编码 `D:/VeriResearch/runs`；`workspace.find_run` 只认 `PROJECT_ROOT/runs`。把 skill 目录复制到 Cherry/Claude skills 之后，按 run-id 查 run **永远失败**，产出还写回作者机器路径。
-- 没有 `pyproject.toml` / console entry，必须 `cd` 到仓库根目录 `python scripts/run.py`；`runs/` 被 `.gitignore` 排除，README 引用的 demo run 不可复现。
-- 57 个测试 1 个失败，原因是**系统代理劫持了 127.0.0.1**（不是逻辑 bug）——顺带说明产品在代理环境下抓不到内网/本地地址。
-- 没有 git 仓库、CI、lint。
+- `config.py` hard-codes `D:/VeriResearch/runs`; `workspace.find_run` only recognizes `PROJECT_ROOT/runs`. After the skill directory is copied into Cherry/Claude skills, looking up a run by run-id **always fails**, and output is written back to the author's machine path.
+- There is no `pyproject.toml` / console entry, so you must `cd` to the repo root and run `python scripts/run.py`; `runs/` is excluded by `.gitignore`, so the demo run referenced by the README is not reproducible.
+- 57 tests, 1 failing, because **the system proxy hijacked 127.0.0.1** (not a logic bug) — which incidentally shows that the product cannot fetch intranet/local addresses in a proxy environment.
+- No git repository, CI, or lint.
 
 ---
 
-## 2. 和同类项目比：优点与缺点
+## 2. How we compare with similar projects: strengths and weaknesses
 
-类别按「生成 / 评测 / 核查」三类划分，一手资料见竞品档案。
+The field splits into three categories — "generation / evaluation / verification"; first-hand material is in the competitor dossier.
 
-### 2.1 和报告生成类（GPT Researcher、STORM、Open Deep Research、ChatGPT/Kimi Deep Research）比
+### 2.1 Versus report generators (GPT Researcher, STORM, Open Deep Research, ChatGPT/Kimi Deep Research)
 
-| 维度 | 它们 | 我们 |
+| Dimension | Them | Us |
 |---|---|---|
-| 报告质量 | 模型能力 + 榜单排名，投入无上限 | **明显弱**，只有骨架 + 表格 |
-| 引用可追溯 | 有（链接、来源列表） | 有，而且**逐条判定 + 本地快照** |
-| claim 级核查 | ❓ 官方文档均未承诺 | **核心能力** |
-| 数字/口径/时效检查 | 无 | 有（本次硬化后） |
-| 可复验 | 产物与会话绑定（OpenAI 明确删对话即删输出），网页会变 | 快照 + hash + run 清单，离线可复验 |
-| 本地/开放 | 部分 Apache-2.0 | 全本地、MIT、零依赖 |
+| Report quality | Model capability + leaderboard rank, with unlimited budget | **Clearly weaker**, only a skeleton + tables |
+| Citation traceability | Yes (links, source list) | Yes, plus **per-claim verdicts + local snapshots** |
+| Claim-level verification | ❓ Not promised by any official documentation | **Core capability** |
+| Number/scope/freshness checks | No | Yes (after this round of hardening) |
+| Re-verifiability | Artifacts are bound to the session (OpenAI explicitly deletes outputs when a conversation is deleted), and web pages change | Snapshots + hashes + a run manifest, re-verifiable offline |
+| Local/open | Partly Apache-2.0 | Fully local, MIT, zero dependencies |
 
-**判断：在报告生成赛道没有机会**。供给侧已饱和（gpt-researcher 30,878★、STORM 31,941★、deer-flow 85,731★，2026-11-24 抓取），成本近零（GPT Researcher 自报 ~$0.4/次），而且计分维度是「报告质量」——那是模型预算的竞争。
+**Verdict: there is no opportunity in the report-generation space.** Supply is saturated (gpt-researcher 30,878★, STORM 31,941★, deer-flow 85,731★, as of 2026-11-24), cost is close to zero (GPT Researcher reports ~$0.4 per run), and the scoring dimension is "report quality" — a competition of model budgets.
 
-### 2.2 和评测框架（FActScore / ALCE / RAGAS / RefChecker / DeepResearch Bench）比
+### 2.2 Versus evaluation frameworks (FActScore / ALCE / RAGAS / RefChecker / DeepResearch Bench)
 
-它们把 claim 级判定做成了**测量学**：给系统打一个分，用来排名。
-- 输入假设不同：FActScore 要 Wikipedia dump（18GB、建库 8 小时），ALCE 要 31GB 索引 + 80GB GPU；用户的问题是开放 web。
-- 输出物不同：**分数不能签字，证据包可以**。
-- 缺时间维度：评「此刻网页是否支持」，网页变了不可复现；DRB 现场抓取但不存快照。
-- 维护曲线断裂：学术仓库停在 2024–2025，agent 侧持续到 2026-11。
+They turn claim-level verdicts into **measurement science**: they give a system a score that is used for ranking.
+- Different input assumptions: FActScore needs a Wikipedia dump (18GB, 8 hours to build the database), ALCE needs a 31GB index + an 80GB GPU; the user's problem is the open web.
+- Different outputs: **a score cannot be signed; an evidence pack can**.
+- The time dimension is missing: they evaluate "does the web page support this right now", and results are not reproducible once the page changes; DRB fetches live but does not store snapshots.
+- The maintenance curve is broken: academic repos stopped in 2024–2025, while the agent side continued to 2026-11.
 
-**判断：它们证明「claim 级判定是可信的测量手段」，但没做成取证工具。**这正是我们的位置。
+**Verdict: they prove that "claim-level verdicts are a trustworthy measurement instrument", but they have not turned it into a forensic tool.** That is exactly our position.
 
-### 2.3 和商业 deep research 比
+### 2.3 Versus commercial deep research
 
-可追溯 ≠ 可核查。ChatGPT 的边界在其官方文档里写得很清楚：citations + sources used + activity history + 三格式导出，**没有一句承诺逐条判 claim 真伪**，且删对话即删产物。中文侧（Kimi / 秘塔）主打生成质量与推理步数，未承诺证据留存。
+Traceable ≠ verifiable. ChatGPT's boundary is stated clearly in its official documentation: citations + sources used + activity history + three export formats, **without a single sentence promising a per-claim truth verdict**, and deleting a conversation deletes its artifacts. On the Chinese side (Kimi / Metaso), the focus is generation quality and reasoning steps, with no promise of evidence retention.
 
-### 2.4 我们的真实优势与劣势
+### 2.4 Our real strengths and weaknesses
 
-**优势（可验证的差异化）**
-1. **三件套同时落盘**：claim → verdict → source → 原文 span → 带 hash 的本地快照 → run manifest。竞品调研中没有找到任何一层同时交付。
-2. **确定性优先**：数字边界、单位、期间、引文逐字匹配、方向词一致性、跨源冲突，全部用代码判，不花 token，可复现。
-3. **writer ≠ judge**：核查者读不到报告与作者推理，只能看 claim + 引文 + 快照。第三方可以证明这件事。
-4. **引文由程序从快照原样截取**：新 `audit` 引擎里 quote 是 `snapshot[start:end]`，从根本上消灭「手抄引文抄错」。
-5. 本地优先、零依赖、不绑模型；任意 CLI / OpenAI-compatible 模型都能当复核者。
+**Strengths (verifiable differentiation)**
+1. **The three artifacts land together**: claim → verdict → source → original-text span → local snapshot with hash → run manifest. The competitor research did not find any product delivering all layers at once.
+2. **Determinism first**: numeric boundaries, units, periods, verbatim quote matching, direction-word consistency, cross-source conflicts — all judged in code, spending no tokens, reproducible.
+3. **writer ≠ judge**: the reviewer cannot see the report or the author's reasoning, only the claim + quote + snapshot. A third party can attest to this.
+4. **Quotes are cut from the snapshot by the program**: in the new `audit` engine the quote is `snapshot[start:end]`, which eliminates "hand-copied quote errors" at the root.
+5. Local-first, zero dependencies, no model lock-in; any CLI / OpenAI-compatible model can serve as the reviewer.
 
-**劣势（必须承认）**
-1. 报告生成能力远弱于专用工具 → 不该正面竞争。
-2. 没有公开基准与量化指标 → 本次开始补 `bench/`。
-3. 单人项目、无 git/CI/打包 → 本次补齐可移植性与打包。
-4. 中文场景的语义判定仍需 LLM 二次复核（确定性只能判「数字/方向/出处」）。
+**Weaknesses (must be acknowledged)**
+1. Report generation is far weaker than dedicated tools → should not compete head-on.
+2. No public benchmark or quantitative metrics → `bench/` starts to fill this gap in this round.
+3. Single-person project, no git/CI/packaging → this round adds portability and packaging.
+4. Semantic verdicts for Chinese-language content still need an LLM second review (determinism can only judge "numbers/direction/provenance").
 
 ---
 
-## 3. 目标用户：确立为谁
+## 3. Target users: who exactly
 
-### 3.1 主目标（唯一优先）
+### 3.1 Primary target (the single priority)
 
-**中文研究报告的「签字人」——用 AI 写稿、但要对报告内容负责的人。**
+**The "signer" of Chinese-language research reports — someone who writes with AI but is accountable for the report's content.**
 
-具体画像与场景：
+Concrete personas and scenarios:
 
-| 画像 | 今天怎么干活 | 真实痛点 | 我们要交付的东西 |
+| Persona | How they work today | Real pain | What we deliver |
 |---|---|---|---|
-| 行研 / 咨询分析师 | Kimi/ChatGPT 出初稿 → 人工抽查 3~5 个链接 → 交客户 | 被客户追问某个数字来源时拿不出依据；抽查 30 个链接没时间 | 逐句核查表 + 每个数字的原文引文 + 可导出的证据包 |
-| 投资 / 尽调研究员 | 多份研报交叉比对 | 不同来源同一指标数字打架，说不清口径 | 跨来源冲突清单 + 口径提示 |
-| 内容主编 / 运营负责人 | 编辑用 AI 写稿，发布前人工审 | 引用可能是编的；出了事无法追责 | 发布前门禁：`vr audit` 非零退出即拦下 |
-| 合规 / 风控审阅 | 收报告，抽看 | 无法低成本复核 | 可离线复验的 manifest + 快照 hash |
+| Industry / consulting analyst | Kimi/ChatGPT produces a draft → manual spot-check of 3–5 links → deliver to the client | Cannot produce evidence when the client asks where a number came from; no time to spot-check 30 links | Sentence-by-sentence verification table + the original quote for every number + an exportable evidence pack |
+| Investment / due-diligence researcher | Cross-compares multiple research reports | The same metric has conflicting numbers across sources, and the scope is hard to pin down | Cross-source conflict list + scope notes |
+| Content editor / operations lead | Editors write with AI, humans review before publishing | Citations may be fabricated; no accountability if something goes wrong | Pre-publication gate: a non-zero exit from `vr audit` blocks the release |
+| Compliance / risk reviewer | Receives reports and spot-checks them | Cannot review at low cost | An offline re-verifiable manifest + snapshot hashes |
 
-共同特征：**他们不是要「更多内容」，是要「在被追问时拿得出东西」**。他们已经在用 AI，缺的正是报告到证据之间的那一层。
+Common trait: **they do not want "more content"; they want "something they can produce when questioned"**. They are already using AI; what they lack is exactly the layer between the report and the evidence.
 
-### 3.2 交付形态：agent-first，不是 CLI-first
+### 3.2 Delivery form: agent-first, not CLI-first
 
-主用户不会敲 `python scripts/run.py`。正确形态是：在他们的 agent（Claude Code / Cherry Studio / DeepSeek Harness）里说一句「用 VeriResearch 核查这份报告」，agent 调 `vr audit`，把 `audit.md` 逐条念给他们、把修复动作给他们确认。
-→ 这决定了三件事：必须能 `pip install` 一行命令装好；必须能被 skill 调用；输出必须是**人可读的清单**而不是 JSON。
+Primary users will not type `python scripts/run.py`. The right form is: in their agent (Claude Code / Cherry Studio / DeepSeek Harness) they say "use VeriResearch to verify this report", the agent calls `vr audit`, reads `audit.md` back to them item by item, and hands them the repair actions to confirm.
+→ This determines three things: it must install with a single `pip install` command; it must be callable as a skill; the output must be a **human-readable list**, not JSON.
 
-### 3.3 次目标
+### 3.3 Secondary targets
 
-- **AI 研究产品的开发者**：把 VeriResearch 当「证据层 / 引用准确率基线」用（`bench/` + `conflicts.py` 可直接调用）。
-- 需要「报告事实核查」的媒体、NGO、律所（开放 web 场景，不依赖结构化库）。
+- **Developers of AI research products**: use VeriResearch as an "evidence layer / citation-accuracy baseline" (`bench/` + `conflicts.py` are directly callable).
+- Media, NGOs, and law firms that need "report fact-checking" (open-web scenarios, not dependent on structured databases).
 
-### 3.4 明确不服务（写进非目标，防止跑偏）
+### 3.4 Explicitly not served (written down as non-goals to prevent drift)
 
-- 要「一键生成研究报告」的人 —— 请用 Kimi / GPT Researcher / OpenAI Deep Research。
-- 要「学术文献综述 / 找论文」的人 —— 用 Elicit / Consensus。
-- 要做「通用多 agent 编排 / agent 排行榜」的人 —— 这是别人的战场。
-- 要「自动改写正文」的人 —— 我们只给动作清单，不替人下笔。
+- People who want "one-click research report generation" — use Kimi / GPT Researcher / OpenAI Deep Research.
+- People who want "academic literature reviews / paper search" — use Elicit / Consensus.
+- People who want "general-purpose multi-agent orchestration / agent leaderboards" — that is someone else's battlefield.
+- People who want "automatic rewriting of the body text" — we only provide an action list and do not write on the user's behalf.
 
 ---
 
-## 4. 产品定义（v0.2 起）
+## 4. Product definition (from v0.2)
 
-**一句话**：`vr audit report.md` → 出一份「这份报告里哪些话站不住」的清单和可复验的证据包。
+**In one sentence**: `vr audit report.md` → a list of "what in this report does not hold up" plus a re-verifiable evidence pack.
 
-### 输入 → 输出
+### Input → output
 
 ```
-输入：一份报告（.md/.txt/.html）+ 报告里的链接/参考列表（或 --urls 指定）
-输出：runs/<ts>-audit-<slug>/
-      outputs/audit.md            ← 人读：风险排序的清单 + 建议动作
-      outputs/audit.json          ← 机读：结论结构化
-      outputs/conflicts.md/json   ← 跨来源口径冲突
-      claims/claims.verified.jsonl← 逐条 claim + verdict + 引文 + 证据级别
-      outputs/verification.md     ← 确定性核查明细
-      snapshots/                  ← 运行时快照（带 sha256）
+Input: a report (.md/.txt/.html) + the links/reference list inside the report (or specified via --urls)
+Output: runs/<ts>-audit-<slug>/
+      outputs/audit.md            ← human-readable: risk-ranked list + suggested actions
+      outputs/audit.json          ← machine-readable: structured conclusions
+      outputs/conflicts.md/json   ← cross-source scope conflicts
+      claims/claims.verified.jsonl← per-claim claim + verdict + quote + evidence level
+      outputs/verification.md     ← deterministic verification details
+      snapshots/                  ← runtime snapshots (with sha256)
       sources.jsonl / manifest.json
 ```
 
-### 五个可核查结论（产品承诺的边界）
+### Five verifiable conclusions (the boundary of the product promise)
 
-1. **有没有引用**：有数字的断言是否标了来源（这是 AI 报告最常见的病）。
-2. **引用是否张冠李戴**：报告标的来源里没有这个数字，但另一个来源里有 → 报「应改为 sX」。
-3. **数字在不在源里**：编造/串行的数字判 `not_found`。
-4. **方向与口径是否一致**：源说「下降」，报告写「增长」→ 确定性判 `contradicted`。
-5. **多源是否互相矛盾**：同单位、同期间、同指标，不同来源数值不同 → 冲突清单（不判谁对，只要求并列说明口径）。
+1. **Is there a citation**: do assertions containing numbers carry a source (the most common disease of AI reports).
+2. **Is the citation misattributed**: the number is not in the source the report cites, but is in another source → report "should be sX".
+3. **Is the number present in the source**: fabricated or misaligned numbers are judged `not_found`.
+4. **Are direction and scope consistent**: the source says "decline" and the report says "growth" → deterministically judged `contradicted`.
+5. **Do multiple sources contradict each other**: same unit, same period, same metric, different values across sources → a conflict list (it does not decide who is right, only requires the scope to be stated side by side).
 
-### 不承诺（写进报告「方法与边界」）
+### Not promised (written into the report's "Method and boundaries")
 
-- 不证明论据充分性、抽样合理性、论证质量。
-- 不判断定性断言（无数字的句子只列为「需人工/LLM 复核」）。
-- 不自动改写正文。
-- 不保证核查时点的网页在未来仍然如此 —— 但快照保证「当时如此」可复验。
+- It does not prove sufficiency of evidence, reasonableness of sampling, or quality of argument.
+- It does not judge qualitative assertions (sentences without numbers are only listed as "needs human/LLM review").
+- It does not automatically rewrite the body text.
+- It does not guarantee that the web page will still look the same in the future — but the snapshot guarantees that "it was so at the time" can be re-verified.
 
 ---
 
-## 5. 指标（对外可承诺的部分）
+## 5. Metrics (the part that can be promised externally)
 
-| 指标 | 目标 | 实测（`bench/`，2026-11） | 测量方式 |
+| Metric | Target | Measured (`bench/`, 2026-11) | Measurement method |
 |---|---|---|---|
-| 注入错误检出率 | ≥ 90% | **11/11（100%）** | 9 个核心用例：编造数字 / 张冠李戴 / 方向反转 / 单位期间错配 / 无引用 / 口径冲突 |
-| 误报率 | ≤ 10% | **1/16（6.25%）** | 16 个正确引用对照（严格 supported 口径；跨语言 1 条降级计入误报） |
-| 已知能力边界 | — | **4/6 达到期望** | 剩 2 个由 V3 语义复核兜底：四舍五入仅降级、比较级方向需模型判定（宿主子代理实测可判 contradicted） |
-| 确定性覆盖率 | ≥ 80% 的事实句无需模型 | ~100%（`audit` 的 claim 全部由确定性流程生成引文） | `quote_origin=auto` 的 claim 占比 |
-| 单份报告耗时 | ≤ 3 分钟（不含抓取网络时间） | 3–5 秒（3 个真实来源、8 条断言） | audit 端到端 |
-| 模型调用 | 默认 0 次 | 0 次 | 确定性核查 + 可选 LLM 复核 |
+| Injected-error detection rate | ≥ 90% | **11/11 (100%)** | 9 core cases: fabricated number / misattribution / direction reversal / unit-period mismatch / missing citation / scope conflict |
+| False-positive rate | ≤ 10% | **1/16 (6.25%)** | 16 correctly-cited controls (strict supported standard; 1 cross-language downgrade counted as a false positive) |
+| Known capability limits | — | **4/6 reach expectation** | The remaining 2 are covered by V3 semantic review: rounding only downgrades, and comparative direction needs a model verdict (a host subagent was measured to judge contradicted) |
+| Deterministic coverage | ≥ 80% of fact sentences need no model | ~100% (every `audit` claim has its quote generated by the deterministic pipeline) | share of claims with `quote_origin=auto` |
+| Time per report | ≤ 3 minutes (excluding network fetch time) | 3–5 seconds (3 real sources, 8 assertions) | audit end-to-end |
+| Model calls | 0 by default | 0 | deterministic verification + optional LLM review |
 
-**口径警告**：上面的召回/误报来自**作者自编的 9 个用例**，只能证明「实现没有明显退化」，
-不能作为对外承诺。v0.3 用 20–50 份外部真实报告（Kimi / GPT Researcher / 人写）扩充后才可对外引用。
+**Measurement caveat**: the recall/false-positive numbers above come from **9 cases written by the author**, which can only prove that "the implementation has not regressed noticeably"
+and cannot be used as an external promise. They may be cited externally only after v0.3 expands the set with 20–50 external real reports (Kimi / GPT Researcher / human-written).
 
 ---
 
-## 6. 路线图
+## 6. Roadmap
 
-| 版本 | 内容 | 状态 |
+| Version | Content | Status |
 |---|---|---|
-| v0.2（本次） | `audit` 主入口；跨来源冲突检测；核查硬化（方向/否定、hash、status、coverage）；可移植性（路径/打包/`vr` 命令）；定位文档与审计档案 | 已完成 |
-| v0.2.1 | 公开基准（`bench/`，9 核心 + 5 边界用例）；hash 根锚定 + ledger 篡改检测；重复内容不冒充独立佐证；`published_at` 月份修正；self-check 接线；`llm_verify` 摘录口径与陈旧判定告警 | 已完成 |
-| v0.3 | 用 20–50 份外部真实报告扩充 benchmark；LLM 语义复核接线（V3 默认路径）；PDF/docx 输入；`repair` 生成改写候选并重跑 | 计划 |
-| v0.4 | 团队模式：多报告批量核查、来源库复用、复核流转记录 | 计划 |
-| v1.0 | 两个宿主验证（Claude Code / Cherry / DSH）+ 3 个真实任务基准 + 公开 citation accuracy 指标 | 计划 |
+| v0.2 (this release) | `audit` as the main entry; cross-source conflict detection; verification hardening (direction/negation, hash, status, coverage); portability (paths/packaging/`vr` command); positioning documents and audit dossier | Done |
+| v0.2.1 | Public benchmark (`bench/`, 9 core + 5 boundary cases); hash-root anchoring + ledger tamper detection; duplicate content no longer poses as independent corroboration; `published_at` month fix; self-check wiring; `llm_verify` excerpt standard and stale-verdict warnings | Done |
+| v0.3 | Expand the benchmark with 20–50 external real reports; LLM semantic review wiring (the V3 default path); PDF/docx input; `repair` generates rewrite candidates and reruns | Planned |
+| v0.4 | Team mode: batch verification of multiple reports, source-library reuse, review-workflow records | Planned |
+| v1.0 | Two-host validation (Claude Code / Cherry / DSH) + 3 real-task benchmarks + a public citation-accuracy metric | Planned |
 
 ---
 
-## 7. 不做什么（本次明确的取舍）
+## 7. What we will not do (explicit trade-offs in this round)
 
-1. 不再宣传「生成可核查报告」为主能力 —— 报告生成降级为辅助入口。
-2. 不做通用多 agent 编排 / agent 排行榜。
-3. 不做 SaaS、不做账号体系、不做云端存储。
-4. 不做自动改写正文。
-5. 不追求「替代人工判断」，只追求「让人工判断有的放矢」。
+1. No longer promote "generating verifiable reports" as the main capability — report generation is demoted to a secondary entry point.
+2. No general-purpose multi-agent orchestration / agent leaderboards.
+3. No SaaS, no account system, no cloud storage.
+4. No automatic rewriting of the body text.
+5. We do not aim to "replace human judgment", only to "make human judgment targeted".

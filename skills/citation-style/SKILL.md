@@ -27,13 +27,13 @@ ledger.
 
 ## Report structure
 
-1. **摘要** — 3–5 sentences, each backed by a claim.
-2. **市场/背景** — definitions, scope, key numbers.
-3. **对比/分析** — table first, prose second.
-4. **冲突与口径** — list conflicting official figures and their definitions.
-5. **趋势/判断** — clearly labeled inference.
-6. **结论** — no new facts.
-7. **来源** — source table; claim table is in the evidence pack.
+1. **Summary** — 3–5 sentences, each backed by a claim.
+2. **Market/background** — definitions, scope, key numbers.
+3. **Comparison/analysis** — table first, prose second.
+4. **Conflicts and scope** — list conflicting official figures and their definitions.
+5. **Trends/judgment** — clearly labeled inference.
+6. **Conclusion** — no new facts.
+7. **Sources** — source table; claim table is in the evidence pack.
 
 ## Claim table
 

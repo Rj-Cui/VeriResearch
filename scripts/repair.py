@@ -46,6 +46,8 @@ import json
 import os
 import re
 import sys
+
+import ui
 import threading
 from pathlib import Path
 from typing import Any, Iterator
@@ -1621,7 +1623,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             import llm_verify
         except ImportError as exc:  # noqa: BLE001
-            print(f"[repair] 无法导入 llm_verify: {exc}", file=sys.stderr)
+            ui.warn(f"[repair] 无法导入 llm_verify: {exc}")
             return 2
         provider = str(args.llm or "").strip()
         if not provider:
@@ -1631,76 +1633,62 @@ def main(argv: list[str] | None = None) -> int:
             )
         llm_summary = llm_verify.verify_run(run_dir, config, provider=provider)
         if not args.json:
-            print(
-                f"llm verify: provider={provider} "
-                f"claims={llm_summary.get('claims')} skipped={llm_summary.get('skipped')}"
-            )
+            ui.out(f"llm verify: provider={provider} "
+                f"claims={llm_summary.get('claims')} skipped={llm_summary.get('skipped')}")
 
     plan = build_repair_plan(run_dir, config)
     if args.apply:
         result = apply_repairs(run_dir, plan, config, strategy=args.apply)
         if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            ui.data(result, indent=2)
         else:
             before, after = result["before"], result["after"]
             laundered = int(result.get("laundered", 0) or 0)
             repaired_unsafe = int(
                 result.get("repaired_unsafe", after.get("unsafe", 0)) or 0
             )
-            print(f"strategy: {result['strategy']}")
-            print(
-                f"applied: {result['applied']} / skipped: {result['skipped']} "
-                f"/ rejected_regression: {result['rejected_regression']}"
-            )
-            print(
-                f"unsafe: {before['unsafe']} -> {after['unsafe']} "
+            ui.out(f"strategy: {result['strategy']}")
+            ui.out(f"applied: {result['applied']} / skipped: {result['skipped']} "
+                f"/ rejected_regression: {result['rejected_regression']}")
+            ui.out(f"unsafe: {before['unsafe']} -> {after['unsafe']} "
                 f"(counts {json.dumps(before['counts'], ensure_ascii=False)} -> "
-                f"{json.dumps(after['counts'], ensure_ascii=False)})"
-            )
-            print(
-                f"repaired_unsafe: {repaired_unsafe} "
-                f"(after.unsafe={after['unsafe']} + laundered={laundered})"
-            )
+                f"{json.dumps(after['counts'], ensure_ascii=False)})")
+            ui.out(f"repaired_unsafe: {repaired_unsafe} "
+                f"(after.unsafe={after['unsafe']} + laundered={laundered})")
             if laundered:
-                print(
-                    f"WARNING: laundered={laundered} —— 这些原 unsafe 的 claim 只是被"
+                ui.out(f"WARNING: laundered={laundered} —— 这些原 unsafe 的 claim 只是被"
                     "降级为 inference 或直接 drop，没有产生新证据，不能当作已修复；"
-                    f"repaired_unsafe={repaired_unsafe}，需要人工确认。"
-                )
+                    f"repaired_unsafe={repaired_unsafe}，需要人工确认。")
                 for claim in result.get("laundered_claims") or []:
-                    print(
-                        f"  - {claim.get('claim_id')}: {claim.get('kind')} "
+                    ui.out(f"  - {claim.get('claim_id')}: {claim.get('kind')} "
                         f"({claim.get('before_verdict')} -> "
-                        f"{claim.get('after_verdict')})"
-                    )
-            print(f"repaired claims: {result['claims_path']}")
-            print(f"verification: {result['verification_md']}")
+                        f"{claim.get('after_verdict')})")
+            ui.out(f"repaired claims: {result['claims_path']}")
+            ui.out(f"verification: {result['verification_md']}")
             ledger = result.get("repaired_ledger") or {}
             if ledger.get("next_command"):
-                print(f"next (proposal -> consumer): {ledger['next_command']}")
+                ui.out(f"next (proposal -> consumer): {ledger['next_command']}")
             if ledger.get("warning"):
-                print(f"note: {ledger['warning']}")
+                ui.out(f"note: {ledger['warning']}")
         return 0 if int(result.get("repaired_unsafe", 0) or 0) == 0 else 1
 
     if args.json:
-        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        ui.data(plan, indent=2)
     else:
-        print(f"repair items: {plan['repair_items']}")
-        print(f"candidates: {plan.get('candidate_total', 0)}")
-        print(
-            "candidates with regression risk: "
-            f"{plan.get('candidate_regression_risk', 0)}"
-        )
-        print(f"by action: {json.dumps(plan['by_action'], ensure_ascii=False)}")
-        print(f"by candidate: {json.dumps(plan.get('by_candidate', {}), ensure_ascii=False)}")
-        print(f"plan: {run_dir / 'outputs' / 'repair-plan.md'}")
+        ui.out(f"repair items: {plan['repair_items']}")
+        ui.out(f"candidates: {plan.get('candidate_total', 0)}")
+        ui.out("candidates with regression risk: "
+            f"{plan.get('candidate_regression_risk', 0)}")
+        ui.out(f"by action: {json.dumps(plan['by_action'], ensure_ascii=False)}")
+        ui.out(f"by candidate: {json.dumps(plan.get('by_candidate', {}), ensure_ascii=False)}")
+        ui.out(f"plan: {run_dir / 'outputs' / 'repair-plan.md'}")
         if args.candidates:
             for item in plan["items"]:
                 kinds = ", ".join(
                     f"{candidate['kind']}({candidate['confidence']})"
                     for candidate in item.get("candidates") or []
                 )
-                print(f"  {item['claim_id']}: {kinds or 'no candidate'}")
+                ui.out(f"  {item['claim_id']}: {kinds or 'no candidate'}")
     return 0 if plan["repair_items"] == 0 else 1
 
 

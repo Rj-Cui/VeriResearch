@@ -41,8 +41,6 @@ EXPECTED_MAX = {
     "gate.py": 7,
     "ingest.py": 5,
     "llm_verify.py": 9,
-    "repair.py": 21,
-    "run.py": 18,
     "ui.py": 6,
     "verify.py": 3,
 }

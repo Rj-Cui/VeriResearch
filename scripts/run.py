@@ -6,6 +6,8 @@ import argparse
 import json
 import shutil
 import sys
+
+import ui
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -126,11 +128,8 @@ def _apply_verification_level(args, cfg: dict) -> None:
     if getattr(args, "llm_mode", None) == "none":
         return
     args.llm_mode = "none"
-    print(
-        "[config] verification.level=V1：跳过独立 LLM 复核（仅确定性核查）；"
-        "如需 LLM 复核请把 verification.level 设为 V2/V3",
-        file=sys.stderr,
-    )
+    ui.warn("[config] verification.level=V1：跳过独立 LLM 复核（仅确定性核查）；"
+        "如需 LLM 复核请把 verification.level 设为 V2/V3")
 
 
 def cmd_init(args) -> int:
@@ -140,7 +139,7 @@ def cmd_init(args) -> int:
     if args.brief:
         brief = Path(args.brief).read_text(encoding="utf-8")
     run_dir = workspace.create_run(root, args.slug, cfg, project=args.project, brief=brief)
-    print(json.dumps({"run": str(run_dir)}, ensure_ascii=False, indent=2))
+    ui.data({"run": str(run_dir)}, indent=2)
     return 0
 
 
@@ -154,18 +153,15 @@ def cmd_discover(args) -> int:
     elif args.query:
         info = discover_mod.search(args.query, max_results=args.max, timeout=args.timeout)
         for error in info.get("errors") or []:
-            print(error, file=sys.stderr)
+            ui.warn(error)
         results = info["urls"]
         if not results:
-            print("search failed; use --manual with a URL list", file=sys.stderr)
+            ui.warn("search failed; use --manual with a URL list")
             return 2
         if info.get("weak"):
-            print(
-                "search returned results that do not match the query "
+            ui.warn("search returned results that do not match the query "
                 f"(relevance={info['relevance']}, engine={info['engine']}).\n"
-                "Refusing to present them as a source list; use --manual with URLs you trust.",
-                file=sys.stderr,
-            )
+                "Refusing to present them as a source list; use --manual with URLs you trust.")
             out = Path(args.out) if args.out else run_dir / "urls.json"
             if not out.is_absolute():
                 out = run_dir / out
@@ -191,12 +187,12 @@ def cmd_discover(args) -> int:
     workspace.update_manifest(
         run_dir, status="discovered", discovered_at=util.now_iso()
     )
-    print(json.dumps({
+    ui.data({
         "out": str(out),
         "count": len(results),
         "engine": info.get("engine"),
         "relevance": info.get("relevance"),
-    }, ensure_ascii=False, indent=2))
+    }, indent=2)
     return 0
 
 
@@ -230,19 +226,16 @@ def cmd_fetch(args) -> int:
         sources_ok=ok,
         sources_failed=failed,
     )
-    print(json.dumps({
+    ui.data({
         "run": str(run_dir),
         "requested": len(results),
         "ok": ok,
         "failed": failed,
         "sources": str(run_dir / "sources.jsonl"),
-    }, ensure_ascii=False, indent=2))
+    }, indent=2)
     if failed:
-        print(
-            f"[fetch] {failed} source(s) failed; the evidence pack is incomplete. "
-            "Check sources.jsonl notes, or pass --agent-command for login/JS pages.",
-            file=sys.stderr,
-        )
+        ui.warn(f"[fetch] {failed} source(s) failed; the evidence pack is incomplete. "
+            "Check sources.jsonl notes, or pass --agent-command for login/JS pages.")
     # Partial failure must not look like success: a missing source silently
     # turns into not_found claims later.
     return 0 if ok and not failed else 1
@@ -271,7 +264,7 @@ def cmd_verify(args) -> int:
         verification_failed=summary.get("failed", 0),
         verification_unsafe=summary.get("unsafe", summary.get("failed", 0)),
     )
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    ui.data(summary, indent=2)
     unsafe = int(summary.get("unsafe", summary.get("failed", 0)) or 0)
     return 0 if unsafe == 0 else 1
 
@@ -288,7 +281,7 @@ def cmd_status(args) -> int:
     failed = verification.get("failed")
     if failed is None:
         failed = int(counts.get("not_found", 0)) + int(counts.get("contradicted", 0))
-    print(json.dumps({
+    ui.data({
         "run": str(run_dir),
         "status": manifest.get("status"),
         "claims": len(claims),
@@ -298,7 +291,7 @@ def cmd_status(args) -> int:
             "failed": failed,
             "coverage": verification.get("coverage"),
         },
-    }, ensure_ascii=False, indent=2))
+    }, indent=2)
     return 0
 
 
@@ -328,11 +321,7 @@ def cmd_report(args) -> int:
             run_dir, status="completed", finished_at=util.now_iso()
         )
     _write_self_check(run_dir, out, min_chars=200)
-    print(json.dumps(
-        {"report": str(out), "coverage": coverage},
-        ensure_ascii=False,
-        indent=2,
-    ))
+    ui.data({"report": str(out), "coverage": coverage}, indent=2)
     verification = util.read_json(run_dir / "outputs" / "verification.json", default={}) or {}
     counts = verification.get("counts") or {}
     # Gate on the same ledger the report rendered (report.py owns that choice and
@@ -340,10 +329,7 @@ def cmd_report(args) -> int:
     # cannot disagree about the exit code.
     rendered_claims, _has_llm, _stale = report_mod._load_claims(run_dir)
     gate = report_mod._gate_summary(rendered_claims)
-    print(json.dumps(
-        {"unsafe": gate["unsafe"], "counts": counts, "gate": gate},
-        ensure_ascii=False, indent=2,
-    ))
+    ui.data({"unsafe": gate["unsafe"], "counts": counts, "gate": gate}, indent=2)
     return int(gate["rc"])
 
 
@@ -362,7 +348,7 @@ def _write_self_check(run_dir: Path, path: Path, min_chars: int = 100) -> None:
         )
         util.write_json(run_dir / "self-check" / f"{path.stem}-check.json", result)
     except Exception as exc:  # noqa: BLE001 - self-check must never break the run
-        print(f"[self-check] skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
+        ui.warn(f"[self-check] skipped: {type(exc).__name__}: {exc}")
 
 
 def cmd_audit(args) -> int:
@@ -377,7 +363,7 @@ def cmd_audit(args) -> int:
     try:
         return audit_mod.run_audit_command(args)
     except audit_mod.CannotAudit as exc:
-        print(f"[audit] {exc}", file=sys.stderr)
+        ui.warn(f"[audit] {exc}")
         return 2
 
 
@@ -395,20 +381,17 @@ def cmd_run(args) -> int:
     elif args.query:
         info = discover_mod.search(args.query, max_results=args.max, timeout=args.timeout)
         for error in info.get("errors") or []:
-            print(error, file=sys.stderr)
+            ui.warn(error)
         rows = info["urls"]
         if not rows:
             workspace.update_manifest(run_dir, status="paused")
-            print("search failed; pass --urls or use discover --manual", file=sys.stderr)
+            ui.warn("search failed; pass --urls or use discover --manual")
             return 2
         if info.get("weak"):
             workspace.update_manifest(run_dir, status="paused")
-            print(
-                "search returned results that do not match the query "
+            ui.warn("search returned results that do not match the query "
                 f"(relevance={info['relevance']}, engine={info['engine']}).\n"
-                "Refusing to build a report on irrelevant sources; pass --urls instead.",
-                file=sys.stderr,
-            )
+                "Refusing to build a report on irrelevant sources; pass --urls instead.")
             return 2
     else:
         raise SystemExit("provide --query or --urls")
@@ -466,7 +449,7 @@ def cmd_run(args) -> int:
         sources_ok=ok,
         sources_failed=len(rows) - ok,
     )
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    ui.data(summary, indent=2)
     return exit_code
 
 

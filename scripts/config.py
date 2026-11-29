@@ -33,6 +33,8 @@ import json
 import os
 import shutil
 import sys
+
+import ui
 import tempfile
 from copy import deepcopy
 from pathlib import Path
@@ -190,10 +192,7 @@ def load_defaults() -> dict:
         try:
             data = util.read_json(path, default=None)
         except (OSError, ValueError) as exc:
-            print(
-                f"[config] 无法读取 {path}（{exc}），使用内置默认配置",
-                file=sys.stderr,
-            )
+            ui.warn(f"[config] 无法读取 {path}（{exc}），使用内置默认配置")
             data = None
         if isinstance(data, dict) and data:
             return data
@@ -205,16 +204,10 @@ def load_local() -> dict:
     try:
         data = util.read_json(LOCAL_PATH, default={}) or {}
     except (OSError, ValueError) as exc:
-        print(
-            f"[config] 无法读取 {LOCAL_PATH}（{exc}），忽略本地覆盖",
-            file=sys.stderr,
-        )
+        ui.warn(f"[config] 无法读取 {LOCAL_PATH}（{exc}），忽略本地覆盖")
         return {}
     if not isinstance(data, dict):
-        print(
-            f"[config] {LOCAL_PATH} 不是 JSON 对象（{type(data).__name__}），忽略本地覆盖",
-            file=sys.stderr,
-        )
+        ui.warn(f"[config] {LOCAL_PATH} 不是 JSON 对象（{type(data).__name__}），忽略本地覆盖")
         return {}
     return data
 
@@ -400,26 +393,23 @@ def main(argv: list[str] | None = None) -> int:
         try:
             path = save_local(updates)
         except OSError as exc:
-            print(
-                f"[config] 无法写入 {LOCAL_PATH}（{exc}）；安装目录可能是只读的",
-                file=sys.stderr,
-            )
+            ui.warn(f"[config] 无法写入 {LOCAL_PATH}（{exc}）；安装目录可能是只读的")
             return 1
-        print(f"wrote {path}")
+        ui.out(f"wrote {path}")
 
     config = resolve()
     if args.json:
-        print(json.dumps(config, ensure_ascii=False, indent=2))
+        ui.data(config, indent=2)
     else:
         paths = config["_paths"]
-        print(f"host: {config['host']}")
-        print(f"project_root: {paths['project_root']}")
-        print(f"output_root: {config['output_root']} (source: {paths['output_root_source']})")
-        print(f"local_config: {paths['local_config']}")
-        print(f"last_root: {last_root() or '(unset)'}")
-        print(f"verification.level: {verification_level(config)}")
-        print(f"fetch_tool: {config['fetch'].get('tool')}")
-        print(f"scrapling: {config['_tools'].get('scrapling') or 'not found'}")
+        ui.out(f"host: {config['host']}")
+        ui.out(f"project_root: {paths['project_root']}")
+        ui.out(f"output_root: {config['output_root']} (source: {paths['output_root_source']})")
+        ui.out(f"local_config: {paths['local_config']}")
+        ui.out(f"last_root: {last_root() or '(unset)'}")
+        ui.out(f"verification.level: {verification_level(config)}")
+        ui.out(f"fetch_tool: {config['fetch'].get('tool')}")
+        ui.out(f"scrapling: {config['_tools'].get('scrapling') or 'not found'}")
     return 0
 
 

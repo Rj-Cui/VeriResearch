@@ -23,6 +23,8 @@ from pathlib import Path
 # itself must be importable as a plain sys.path entry even when installed.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ui  # noqa: E402  (after sys.path: also works via python -m scripts.cli)
+
 # Commands implemented by run.py, dispatched as run.main(["<command>", *rest]).
 _RUN_COMMANDS = {
     "init": "Create a run folder.",
@@ -127,7 +129,7 @@ def _call(func, argv: list[str]) -> int:
         if isinstance(code, int):
             return code
         if code:
-            print(code, file=sys.stderr)
+            ui.warn(code)
         return 1
     try:
         return int(result)
@@ -137,15 +139,12 @@ def _call(func, argv: list[str]) -> int:
 
 def _module_main(module_name: str, argv: list[str]) -> int:
     if importlib.util.find_spec(module_name) is None:
-        print(f"[veriresearch] 该子命令尚未安装：找不到模块 {module_name}", file=sys.stderr)
+        ui.warn(f"[veriresearch] 该子命令尚未安装：找不到模块 {module_name}")
         return 2
     try:
         module = importlib.import_module(module_name)
     except ImportError as exc:
-        print(
-            f"[veriresearch] 该子命令尚未安装（{module_name} 导入失败：{exc}）",
-            file=sys.stderr,
-        )
+        ui.warn(f"[veriresearch] 该子命令尚未安装（{module_name} 导入失败：{exc}）")
         return 2
     return _call(module.main, argv)
 
@@ -201,12 +200,12 @@ def _scrapling_state(cfg: dict) -> str:
 def doctor(argv: list[str]) -> int:
     """Read-only self-check: resolved paths, Python, writability, host, last run."""
     if argv:
-        print(f"[veriresearch] doctor 不接受参数: {' '.join(argv)}", file=sys.stderr)
+        ui.warn(f"[veriresearch] doctor 不接受参数: {' '.join(argv)}")
         return 2
     try:
         import config as config_mod
     except ImportError as exc:
-        print(f"[veriresearch] 无法导入 config 模块: {exc}", file=sys.stderr)
+        ui.warn(f"[veriresearch] 无法导入 config 模块: {exc}")
         return 2
 
     cfg = config_mod.resolve()
@@ -215,27 +214,25 @@ def doctor(argv: list[str]) -> int:
     local_config = Path(paths.get("local_config") or config_mod.LOCAL_PATH)
     env_root = os.environ.get(config_mod.OUTPUT_ROOT_ENV)
 
-    print("VeriResearch doctor")
-    print(f"version: {VERSION}")
-    print(f"python: {sys.version.split()[0]} ({sys.executable})")
-    print(f"platform: {sys.platform}")
-    print(f"project_root: {paths.get('project_root', config_mod.PROJECT_ROOT)}")
-    print(f"output_root: {output_root}")
-    print(f"output_root_source: {paths.get('output_root_source', 'unknown')}")
-    print(f"output_root_writable: {_writable_state(output_root)}")
-    print(f"env {config_mod.OUTPUT_ROOT_ENV}: {env_root or '(unset)'}")
-    print(
-        f"local_config: {local_config} "
-        f"({'exists' if local_config.exists() else 'missing — 将使用默认输出目录'})"
-    )
+    ui.out("VeriResearch doctor")
+    ui.out(f"version: {VERSION}")
+    ui.out(f"python: {sys.version.split()[0]} ({sys.executable})")
+    ui.out(f"platform: {sys.platform}")
+    ui.out(f"project_root: {paths.get('project_root', config_mod.PROJECT_ROOT)}")
+    ui.out(f"output_root: {output_root}")
+    ui.out(f"output_root_source: {paths.get('output_root_source', 'unknown')}")
+    ui.out(f"output_root_writable: {_writable_state(output_root)}")
+    ui.out(f"env {config_mod.OUTPUT_ROOT_ENV}: {env_root or '(unset)'}")
+    ui.out(f"local_config: {local_config} "
+        f"({'exists' if local_config.exists() else 'missing — 将使用默认输出目录'})")
     try:
         remembered = config_mod.last_root()
     except Exception:  # noqa: BLE001 - doctor must never traceback
         remembered = None
-    print(f"last_root: {remembered or '(unset)'}")
-    print(f"host: {cfg.get('host')}")
-    print(f"scrapling: {_scrapling_state(cfg)}")
-    print(f"last_run: {_latest_run(output_root)}")
+    ui.out(f"last_root: {remembered or '(unset)'}")
+    ui.out(f"host: {cfg.get('host')}")
+    ui.out(f"scrapling: {_scrapling_state(cfg)}")
+    ui.out(f"last_run: {_latest_run(output_root)}")
     return 0
 
 
@@ -255,11 +252,8 @@ def _gate_audit_level(rest: list[str]) -> list[str]:
         return rest
     if config_mod.llm_pass_allowed(cfg):
         return rest
-    print(
-        "[config] verification.level=V1：跳过独立 LLM 复核（仅确定性核查）；"
-        "如需 LLM 复核请把 verification.level 设为 V2/V3",
-        file=sys.stderr,
-    )
+    ui.warn("[config] verification.level=V1：跳过独立 LLM 复核（仅确定性核查）；"
+        "如需 LLM 复核请把 verification.level 设为 V2/V3")
     cleaned: list[str] = []
     skip_value = False
     for token in rest:
@@ -283,20 +277,20 @@ def main(argv: list[str] | None = None) -> int:
         pass
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
-        print(_usage())
+        ui.out(_usage())
         return 2
     command, rest = args[0], args[1:]
     if command in ("-h", "--help", "help"):
-        print(_usage())
+        ui.out(_usage())
         return 0
     if command in ("-V", "--version", "version"):
-        print(f"veriresearch {VERSION}")
+        ui.out(f"veriresearch {VERSION}")
         return 0
     if command == "doctor":
         try:
             return int(doctor(rest))
         except Exception as exc:  # noqa: BLE001 - doctor must never traceback
-            print(f"[veriresearch] doctor 失败: {type(exc).__name__}: {exc}", file=sys.stderr)
+            ui.warn(f"[veriresearch] doctor 失败: {type(exc).__name__}: {exc}")
             return 1
     if command in _RUN_COMMANDS:
         return _module_main("run", [command, *rest])
@@ -306,8 +300,8 @@ def main(argv: list[str] | None = None) -> int:
             rest = _gate_audit_level(rest)
         return _module_main(module_name, rest)
 
-    print(f"未知子命令: {command}\n", file=sys.stderr)
-    print(_usage())
+    ui.warn(f"未知子命令: {command}\n")
+    ui.out(_usage())
     return 2
 
 

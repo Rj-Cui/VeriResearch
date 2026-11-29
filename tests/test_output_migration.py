@@ -31,8 +31,6 @@ EXPECTED_MAX = {
     "ci_case_run.py": 2,
     "ci_preflight.py": 4,
     "claims.py": 1,
-    "cli.py": 26,
-    "config.py": 14,
     "conflicts.py": 2,
     "discover.py": 4,
     "evidence.py": 7,

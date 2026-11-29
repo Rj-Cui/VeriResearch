@@ -138,15 +138,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         ui.data({**report, "ok": ok}, indent=1)
     else:
-        print(f"[ci-preflight] artifacts: {'OK' if report['artifacts']['ok'] else 'FAIL'}")
+        ui.out(f"[ci-preflight] artifacts: {'OK' if report['artifacts']['ok'] else 'FAIL'}")
         for failure in report["artifacts"]["failures"]:
-            print(f"[ci-preflight]   - {failure}")
+            ui.out(f"[ci-preflight]   - {failure}")
         if not args.skip_simulation:
             sim = report["simulation"]
-            print(f"[ci-preflight] simulation: {'OK' if sim.get('ok') else 'FAIL'} "
+            ui.out(f"[ci-preflight] simulation: {'OK' if sim.get('ok') else 'FAIL'} "
                   f"(clean_pass={sim.get('clean_pass')} new_problem_blocks={sim.get('new_problem_blocks')} "
                   f"host_json_ok={sim.get('host_json_ok')})")
-        print(f"[ci-preflight] {'READY' if ok else 'NOT READY'}")
+        ui.out(f"[ci-preflight] {'READY' if ok else 'NOT READY'}")
     return 0 if ok else 1
 
 

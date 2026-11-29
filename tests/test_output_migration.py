@@ -24,12 +24,10 @@ SCRIPTS = ROOT / "scripts"
 # Baseline on 2026-11-27 (v0.3.2): legacy print calls per module.
 EXPECTED_MAX = {
     "audit.py": 5,
-    "bench.py": 8,
     "bench_real.py": 8,
     "build_hosts.py": 9,
     "checks.py": 1,
     "ci_case_run.py": 2,
-    "ci_preflight.py": 4,
     "claims.py": 1,
     "cli.py": 26,
     "config.py": 14,
@@ -38,7 +36,6 @@ EXPECTED_MAX = {
     "evidence.py": 7,
     "fanout.py": 1,
     "fetch.py": 3,
-    "gate.py": 7,
     "ingest.py": 5,
     "llm_verify.py": 9,
     "repair.py": 21,

@@ -27,6 +27,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+
+import ui
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -284,10 +286,10 @@ def meta_differences(meta: dict[str, Any], measured: dict[str, int]) -> list[str
 
 
 def _print_case(result: dict[str, Any]) -> None:
-    print(f"\n[{result['id']}] {result.get('title', '')} — claims={result['claims']}")
+    ui.out(f"\n[{result['id']}] {result.get('title', '')} — claims={result['claims']}")
     for check in result["checks"]:
         mark = "ok  " if check["ok"] else "FAIL"
-        print(
+        ui.out(
             f"  {mark} {check['kind']:<7} {str(check['label'])[:44]:<46} "
             f"expected={check['expected']} actual={check['actual']}"
         )
@@ -398,9 +400,9 @@ def main(argv: list[str] | None = None) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(markdown, encoding="utf-8")
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        ui.data(result, indent=2)
     else:
-        print(markdown)
+        ui.out(markdown)
 
     exit_code = 0
     breach = []
@@ -409,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     if result["false_alarm"] > args.max_false_alarm:
         breach.append(f"false alarm {result['false_alarm']:.3f} > {args.max_false_alarm}")
     if breach:
-        print("\nBENCH FAILED: " + "; ".join(breach), file=sys.stderr)
+        ui.error("\nBENCH FAILED: " + "; ".join(breach))
         exit_code = 1
 
     # A subset run (--case) intentionally does not match the whole-file ledger.
@@ -417,17 +419,15 @@ def main(argv: list[str] | None = None) -> int:
         measured = measure_meta(result)
         differences = meta_differences(meta, measured)
         if differences:
-            print(
+            ui.error(
                 "\nBENCH META MISMATCH: cases.json denominators no longer match "
                 "what was measured.",
-                file=sys.stderr,
             )
             for item in differences:
-                print(f"  - {item}", file=sys.stderr)
-            print(
+                ui.error(f"  - {item}")
+            ui.error(
                 "Relabeling an expectation or adding/removing a case must update "
                 "meta deliberately; the gate fails until it does.",
-                file=sys.stderr,
             )
             exit_code = 1
     return exit_code

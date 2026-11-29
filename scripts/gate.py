@@ -410,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         ui.error(f"[gate] cannot evaluate: {exc}")
         return 2
     except (OSError, ValueError) as exc:
-        print(f"[gate] cannot evaluate: {exc}", file=sys.stderr)
+        ui.error(f"[gate] cannot evaluate: {exc}")
         return 2
 
     if args.write_baseline:
@@ -434,21 +434,21 @@ def main(argv: list[str] | None = None) -> int:
     elif args.json:
         ui.data(result, indent=2)
     elif args.markdown:
-        print(render_markdown(result), end="")
+        sys.stdout.write(render_markdown(result))
     else:
         state = "PASS" if result["ok"] else ("WARN" if mode == "warn" else "BLOCK")
-        print(f"[gate] {state} profile={result['profile']} "
+        ui.out(f"[gate] {state} profile={result['profile']} "
               f"incremental={result['incremental']} strict={result['strict']}")
         stats = result["stats"]
-        print(f"[gate] claims={stats['claims']} unsafe={stats['unsafe']} "
+        ui.out(f"[gate] claims={stats['claims']} unsafe={stats['unsafe']} "
               f"ratio={stats['unsupported_ratio']:.1%} uncited={stats['uncited']} "
               f"conflicts={stats['conflicts']} below_level={stats['below_evidence_level']}")
         for reason in result["blocking"]:
-            print(f"[gate] BLOCKING: {reason}")
+            ui.out(f"[gate] BLOCKING: {reason}")
         for reason in result["warnings"]:
-            print(f"[gate] warning: {reason}")
+            ui.out(f"[gate] warning: {reason}")
         if result["resolved"]:
-            print(f"[gate] resolved since baseline: {len(result['resolved'])}")
+            ui.out(f"[gate] resolved since baseline: {len(result['resolved'])}")
     if mode == "warn":
         return 0
     return 0 if result["ok"] else 1

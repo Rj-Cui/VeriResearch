@@ -21,6 +21,12 @@ stealth = ["scrapling>=0.2"]
 # (zip + XML); PDF works without this too, but CJK/CID-encoded PDFs need pypdf.
 doc = ["pypdf>=4"]
 
+[project.urls]
+Homepage = "https://github.com/Rj-Cui/VeriResearch"
+Repository = "https://github.com/Rj-Cui/VeriResearch"
+Issues = "https://github.com/Rj-Cui/VeriResearch/issues"
+Documentation = "https://github.com/Rj-Cui/VeriResearch/tree/main/docs"
+
 [tool.ruff]
 line-length = 110
 target-version = "py310"

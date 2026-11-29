@@ -414,6 +414,33 @@ Resolution order: `--root` → `VERIRESEARCH_OUTPUT_ROOT` → `output_root` in `
 
 Conclusion: we do not compete on generation; we fill the gap on evidence. See `docs/STRATEGY.md`.
 
+## Project status
+
+- **v0.3.2** — usable audit engine, not a claim of general accuracy.
+- Unit tests: **696** (CI matrix: ubuntu/windows × Python 3.10–3.13, all green).
+- Real-report benchmark (**dev split only**): 6 reports, 35 double-annotated claims
+  (Cohen's κ 0.797); `unsafe_recall 9/9`, `false_alarm 2/26`, exact 31/35.
+- Offline benchmark (injected errors): recall 11/11, false alarm 1/16.
+
+## Known limitations
+
+Read these before relying on the output; they are measured, not hypothetical.
+
+1. **Cross-language qualitative statements**: a Chinese claim supported by an
+   English sentence is located through a curated glossary and capped at
+   `partially_supported` unless the polarity clearly contradicts it. Both
+   remaining false alarms in the dev split are this case.
+2. **Small benchmark**: 6 reports over 2 domains (Chinese industry, Python docs).
+   Numbers above are a **dev split**, not an external leaderboard; English
+   reports, finance, policy, PDF/DOCX inputs are largely untested.
+3. **Trust boundary**: a self-consistent rewrite of snapshots + ledger + manifest
+   cannot be detected locally; use `vr evidence export` and record `pack_root`
+   outside the pack (see `docs/evidence-pack-v1.md`).
+4. **V3 (independent LLM review)** requires a host agent / command / OpenAI key;
+   the shipped tests exercise the plumbing but no real model is bundled.
+5. **`stale` freshness checks** have no real-sample coverage yet.
+6. Not a replacement for a human sign-off: it narrows where to look.
+
 ## License
 
 MIT, see `LICENSE`.
